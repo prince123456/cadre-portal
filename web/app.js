@@ -51,7 +51,8 @@ const NAV = [['', 'ડેશબોર્ડ'], ['districts', 'જિલ્લા
 function shell() {
   $('#app').innerHTML = html`<div class="shell"><div class="shade"></div><aside class="side"><div class="logo"><img src="/icon.svg" alt="">કેડર પોર્ટલ</div><nav aria-label="મુખ્ય">${NAV.map((n) => (!n ? (S.user.role !== 'viewer' && html`<hr>`) : (!n[2] || n[2]()) && html`<a href="#/${n[0]}" data-n="${n[0]}">${n[1]}</a>`))}</nav><div class="who"><b>${S.user.name}</b><br>${ROLE[S.user.role]}<br>${langBtn()}<br><button class="link" data-pw>પાસવર્ડ બદલો</button><button class="link" data-out>લોગઆઉટ</button></div></aside>
   <div><div class="top"><button data-menu aria-label="મેનુ ખોલો">☰</button><span style="flex:1">કેડર પોર્ટલ</span>${langBtn()}</div>${S.demo && html`<div class="demo">ડેમો: અધિકારીઓનાં નામ, જગ્યાઓ અને ઓર્ડર કલ્પિત છે</div>`}<main id="main" tabindex="-1"></main></div></div>`;
-  const nav = (o) => document.body.classList.toggle('nav-open', o);
+  // કંઈ પરત ન કરવું: onclick માંથી false પરત થાય તો બ્રાઉઝર લિંક ખોલતું નથી
+  const nav = (o) => { document.body.classList.toggle('nav-open', o); };
   $('[data-menu]').onclick = () => nav(true); $('.shade').onclick = () => nav(false); $('.side nav').onclick = () => nav(false);
   $('[data-pw]').onclick = () => { location.hash = '#/password'; }; $('[data-out]').onclick = async () => { await tryDo(() => api('/logout', {})); loginPage(); };
 }
@@ -220,6 +221,7 @@ function listPage(m, { base, q, title, sub, actions, filters, load, row, cols, n
   m.innerHTML = html`${head(title, sub, actions)}${pre}<section class="card"><form class="filters" role="search">${filters}</form><div class="out" aria-live="polite"></div></section>`;
   const f = $('form', m), out = $('.out', m);
   const run = async (pageNo = 1) => {
+    if (n && !m.isConnected) return; // બીજું પાનું ખૂલી ગયું હોય તો જૂની શોધ સરનામું ન બદલે
     const p = Object.fromEntries(Object.entries({ ...formData(f), page: pageNo > 1 ? pageNo : '' }).filter(([, v]) => v)), qs = new URLSearchParams(p), my = ++n;
     history.replaceState(null, '', `#/${base}${[...qs].length ? `?${qs}` : ''}`); m.dataset.qs = qs; out.setAttribute('aria-busy', 'true');
     try {

@@ -25,6 +25,16 @@ try {
     for (const h of ['districts', 'officers', 'officer/1', 'positions', 'position/1', 'vacancies', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
     await page.click('.side [data-lang]'); await page.waitForSelector('.kpis');
   }
+  // સાઇડ મેનુની દરેક લિંક સાચા ક્લિકથી, મોટી સ્ક્રીન અને મોબાઇલ બંને પર
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 }); const links = page.locator('.side nav a'), count = await links.count(); assert.equal(count, 11);
+    for (let i = count - 1; i >= 0; i--) {
+      if (width < 860) await page.click('[data-menu]');
+      const key = await links.nth(i).getAttribute('data-n'); await page.evaluate(() => { document.querySelector('#main').dataset.old = 1; }); await links.nth(i).click();
+      await page.waitForSelector('#main:not([data-old]) h1'); assert.equal(await page.locator('.side a[aria-current]').getAttribute('data-n'), key); assert.equal(await page.evaluate(() => document.body.classList.contains('nav-open')), false);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   // જિલ્લો ક્લિક કરતાં નેટવર્કની રાહ વગર ખૂલે
   await page.route('**/api/districts', () => {}); await page.click('.tile:has-text("ખેડા")'); await page.waitForSelector('.hop', { timeout: 500 }); await page.selectOption('.hop select', 'સુરત'); await page.waitForSelector('h1:has-text("સુરત")', { timeout: 500 }); await page.unroute('**/api/districts');
   // જવાબ જ ન આવે: તરત સંકેત, પછી ભૂલ અને ફરી પ્રયત્નનું બટન
