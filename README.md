@@ -75,25 +75,15 @@ npm start
 
 Cloudflare પર હાલ એક બટનનો પૂરો બેકઅપ નથી. અધિકારી, જગ્યા અને ઇતિહાસની CSV પોર્ટલમાંથી ડાઉનલોડ કરી શકાય.
 
-## Cloudflare પર મૂકવું (હજી કરેલું નથી)
+## Cloudflare
 
-1. સબડોમેન `digna.dworld.store` `wrangler.jsonc` માં ગોઠવેલું છે. બદલવું હોય તો `routes` લીટીમાં બદલો.
-2. લોગિન કરી મોકલો:
+પોર્ટલ https://digna.dworld.store પર ચાલે છે. `main` branch પર ફેરફાર મુકાય એટલે Cloudflare Workers Builds તેને આપમેળે સાઇટ પર મૂકે છે.
 
-```bash
-npx wrangler login
-```
+નવા ખાતામાં મૂકવું હોય તો:
 
-```bash
-npm run cf:deploy
-```
-
-3. સેટઅપ માટે લાંબો રેન્ડમ ટોકન નક્કી કરી આપો. તે આપ્યા વગર સેટઅપ થઈ શકતું નથી:
-
-```bash
-npx wrangler secret put SETUP_TOKEN
-```
-
+1. `wrangler.jsonc` ની `routes` લીટીમાં તમારું સબડોમેન લખો.
+2. `npx wrangler login`, પછી `npm run cf:deploy` ચલાવો.
+3. સેટઅપ માટે લાંબો રેન્ડમ ટોકન આપો: `npx wrangler secret put SETUP_TOKEN`. તે વગર સેટઅપ થઈ શકતું નથી.
 4. સબડોમેન ખોલો, ટોકનથી પહેલો એડમિન બનાવો. સાચી માહિતી માટે "ડેમો" ટિક ન કરો.
 
 મોકલ્યા વગર તપાસવા `npm run cf:check`. ડેટાબેઝ SQLite Durable Object છે, જે Workers ના મફત પ્લાનમાં મળે છે.
