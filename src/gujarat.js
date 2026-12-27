@@ -15,3 +15,12 @@ export const DISTRICTS = [
   ['નવસારી', 'Navsari', 'નવસારી', 'Navsari', '7,7'], ['ડાંગ', 'Dang', 'આહવા', 'Ahwa', '7,8'], ['વલસાડ', 'Valsad', 'વલસાડ', 'Valsad', '8,7'],
 ].map(([gu, en, hq, hq_en, tile]) => ({ gu, en, hq, hq_en, tile }));
 export const MAIN_TYPE = { gu: 'અધિક કલેક્ટર', en: 'Additional Collector' };
+
+// વારંવાર વપરાતાં પદ અને તેમની કચેરી. નવી જગ્યાઓ ગોઠવતી વખતે સૂચન તરીકે દેખાય છે; એડમિન બદલી શકે.
+export const STANDARD = {
+  main: [MAIN_TYPE.gu, MAIN_TYPE.en, 'કલેક્ટર કચેરી', 'Collector Office'],
+  dev: ['નાયબ જિલ્લા વિકાસ અધિકારી', 'Deputy District Development Officer', 'જિલ્લા પંચાયત કચેરી', 'District Panchayat Office'],
+  sec: ['નાયબ સચિવ', 'Deputy Secretary', 'સચિવાલય', 'Secretariat'],
+  dir: ['સંયુક્ત નિયામક', 'Joint Director', 'નિયામક કચેરી', 'Directorate'],
+  mun: ['નાયબ મ્યુનિસિપલ કમિશનર', 'Deputy Municipal Commissioner', 'મહાનગરપાલિકા', 'Municipal Corporation'],
+};

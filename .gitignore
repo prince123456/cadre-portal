@@ -6,3 +6,8 @@ data/
 .env
 *.log
 *.zip
+/*.csv
+/*.xls
+/*.xlsx
+/*.pdf
+/*.docx

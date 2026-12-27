@@ -127,3 +127,18 @@ test('/boot: લોગિન વગર માત્ર સ્થિતિ, લ�
   const b = (await t.vw('/boot')).b; assert.equal(b.user.role, 'viewer'); assert.equal(b.user.pw_hash, undefined); assert.equal(b.today, today); assert.deepEqual(b.meta, (await t.vw('/meta')).b);
   const x = (await t.admin('/users', { username: 'new1', name: 'n', role: 'viewer' })).b, c = t.client(); await c('/login', { username: 'new1', password: x.password }); const f = (await c('/boot')).b; assert.equal(!!f.user.must_change, true); assert.equal(f.meta, null);
 });
+test('એકસાથે જગ્યાઓ, આપમેળે કોડ', async () => {
+  const t = await setup(), type = 'અધિક કલેક્ટર', items = [{ designation: type, office: 'કલેક્ટર કચેરી', count: 1 }];
+  assert.equal((await t.vw('/positions/bulk', { items })).s, 403); assert.equal((await t.admin('/positions/bulk', { items: [{ ...items[0], count: 0 }] })).s, 400); assert.equal((await t.admin('/positions/bulk', { district: 'ક્યાંય નહીં', items })).s, 400); assert.equal((await t.admin('/positions/bulk', { items: [{ ...items[0], count: 51 }] })).s, 400);
+  assert.deepEqual((await t.admin('/positions/bulk', { district: 'સુરત', items })).b, { added: 1, skipped: 0 }); assert.deepEqual((await t.admin('/positions/bulk', { items: [...items, { designation: 'નવું પદ', en: 'New type', office: 'નવી કચેરી', count: 2 }] })).b, { added: 101, skipped: 1 });
+  const { rows } = (await t.admin('/districts')).b, s = rows.find((d) => d.district === 'ખેડા'); assert.equal(rows.length, 34); assert.ok(rows.every((d) => d.total === 3)); assert.equal(s.posts[0].place, 'નડિયાદ'); assert.equal((await t.admin('/meta')).b.en['નવું પદ'], 'New type');
+  const f = (await t.admin('/officers', { name: 'ક', position_id: s.posts[0].id, start_date: today })).b.id; assert.equal((await t.admin(`/officers/${f}`)).b.code, 'O-001');
+  const p = (await t.admin('/positions', { designation: 'x', office: 'y', place: 'z', district: 'સુરત' })).b.id; assert.equal((await t.admin(`/positions/${p}`)).b.code, 'P-103');
+  assert.equal((await t.admin('/demo', {})).s, 409, 'માહિતી હોય તો ડેમો ન ભરાય'); assert.equal((await t.admin('/demo/clear', { password: 'Shiyalo-2026-x' })).s, 409, 'સાચી માહિતી કદી ન ભૂંસાય');
+});
+test('કલ્પિત માહિતી ભરવી અને કાઢવી', async () => {
+  const t = await setup(); assert.equal((await t.op('/demo', {})).s, 403); assert.equal((await t.admin('/demo', {})).s, 201); assert.equal((await t.admin('/dashboard')).b.officers, 100); assert.equal((await t.admin('/demo', {})).s, 409);
+  assert.equal((await t.op('/demo/clear', { password: 'x' })).s, 403); assert.equal((await t.admin('/demo/clear', { password: 'wrong' })).s, 400); assert.equal((await t.admin('/dashboard')).b.officers, 100);
+  assert.equal((await t.admin('/demo/clear', { password: 'Shiyalo-2026-x' })).s, 200); const d = (await t.admin('/dashboard')).b; assert.deepEqual([d.officers, d.positions, d.filled, d.recent.length], [0, 0, 0, 0]);
+  assert.equal((await t.admin('/boot')).b.demo, false); assert.equal((await t.admin('/templates')).b.rows.length, 1); assert.equal((await t.admin('/districts')).b.rows.length, 34); assert.ok((await t.admin('/audit')).b.total > 5); assert.equal((await t.admin('/demo', {})).s, 201);
+});

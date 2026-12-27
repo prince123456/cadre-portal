@@ -10,6 +10,7 @@ import { readUpload, MIME } from './docs/upload.js';
 import { DEFAULT_TEMPLATE } from './docs/textdoc.js';
 import { parseCsv, toCsv, IMPORT_COLUMNS } from './csv.js';
 import { loadDemo } from './demo.js';
+import { DISTRICTS, STANDARD } from './gujarat.js';
 
 export const ROLES = ['admin', 'operator', 'approver', 'viewer'];
 const EDIT = ['admin', 'operator'];
@@ -238,8 +239,14 @@ export function createApi({ db, config, getIp }) {
     db.run('INSERT INTO postings (officer_id,position_id,start_date) VALUES (?,?,?)', f.id, pid, start);
     audit(c, 'post', 'officer', f.id, `${f.name}: સીધી પોસ્ટિંગ નોંધી, ${postLabel(p)}`, { position_id: pid, start });
   }
+  // કોડ ન આપો તો આગળનો ક્રમાંક આપમેળે
+  function nextCode(t, prefix) {
+    const n = db.get(`SELECT COALESCE(MAX(CAST(SUBSTR(code, ${prefix.length + 1}) AS INTEGER)), 0) AS n FROM ${t} WHERE code GLOB '${prefix}[0-9]*' AND LENGTH(code) < 12`).n;
+    for (let i = n + 1; ; i++) { const code = prefix + String(i).padStart(3, '0'); if (!db.get(`SELECT 1 FROM ${t} WHERE code = ?`, code)) return code; }
+  }
+  const withCode = (b, t, prefix) => (typeof b.code === 'string' && b.code.trim() ? b : { ...b, code: nextCode(t, prefix) });
   app.post('/officers', role(...EDIT), async (c) => {
-    const b = await body(c), o = officerInput(b), pid = optId(b.position_id, 'જગ્યા'), start = pid ? date(b.start_date, 'હાજર થયાની તારીખ', { req: true, past: true }) : null;
+    const b = withCode(await body(c), 'officers', 'O-'), o = officerInput(b), pid = optId(b.position_id, 'જગ્યા'), start = pid ? date(b.start_date, 'હાજર થયાની તારીખ', { req: true, past: true }) : null;
     const nid = db.tx(() => { const n = insertRow('officers', o); keepTerms(o); audit(c, 'create', 'officer', n, `અધિકારી ઉમેર્યા: ${o.name} (${o.code})`, o); if (pid) place(c, officerOf(n), pid, start); return n; });
     return c.json({ id: nid }, 201);
   });
@@ -299,8 +306,57 @@ export function createApi({ db, config, getIp }) {
   });
   const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { req: true, max: 150 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }) });
   app.post('/positions', role(...EDIT), async (c) => {
-    const o = positionInput(await body(c));
+    const o = positionInput(withCode(await body(c), 'positions', 'P-'));
     return c.json({ id: db.tx(() => { const n = newPosition(o); audit(c, 'create', 'position', n, `જગ્યા ઉમેરી: ${postLabel(o)}`, o); return n; }) }, 201);
+  });
+  // એક અથવા બધા જિલ્લામાં એકસાથે જગ્યાઓ. "દરેક જિલ્લામાં એક" પદ જ્યાં પહેલેથી હોય ત્યાં છોડી દેવાય.
+  app.post('/positions/bulk', role(...EDIT), async (c) => {
+    const b = await body(c), all = db.all("SELECT gu FROM terms WHERE kind = 'district' AND active = 1 ORDER BY gu").map((d) => d.gu), one = str(b.district, 'જિલ્લો', { max: 80 });
+    if (one && !all.includes(one)) throw bad('જિલ્લો યાદીમાં નથી');
+    if (!Array.isArray(b.items) || b.items.length > 100) throw bad('ખોટી વિનંતી');
+    const items = b.items.map((x) => {
+      const count = Number(x?.count ?? 0); if (!Number.isInteger(count) || count < 0 || count > 50) throw bad('દરેક પદ માટે સંખ્યા 0 થી 50 રાખો');
+      return count ? { count, designation: str(x.designation, 'પદ', { req: true, max: 120 }), en: str(x.en, 'અંગ્રેજી નામ', { max: 150 }), office: str(x.office, 'કચેરી', { req: true, max: 150 }) } : null;
+    }).filter(Boolean), list = one ? [one] : all;
+    if (!items.length) throw bad('ઓછામાં ઓછી એક જગ્યાની સંખ્યા લખો');
+    if (items.reduce((n, x) => n + x.count, 0) * list.length > 2000) throw bad('એકસાથે 2000 થી વધુ જગ્યા ઉમેરી ન શકાય');
+    const r = db.tx(() => {
+      let added = 0, skipped = 0, n = Number(nextCode('positions', 'P-').slice(2));
+      const name = (kind, gu, en) => { if (en) db.run("INSERT INTO terms (kind,gu,en) VALUES (?,?,?) ON CONFLICT (kind,gu) DO UPDATE SET en = excluded.en WHERE terms.en = ''", kind, gu, en); };
+      for (const x of items) { name('type', x.designation, x.en); name('office', x.office, Object.values(STANDARD).find((s) => s[2] === x.office)?.[3]); }
+      for (const d of list) {
+        const hq = DISTRICTS.find((t) => t.gu === d), place = hq?.hq ?? d; name('place', place, hq?.hq_en);
+        for (const x of items) for (let i = 0; i < x.count; i++) {
+          if (db.get("SELECT 1 FROM terms WHERE kind = 'type' AND gu = ? AND single = 1", x.designation) && db.get('SELECT 1 FROM positions WHERE designation = ? AND district = ? AND active = 1', x.designation, d)) { skipped++; continue; }
+          newPosition({ code: `P-${String(n++).padStart(3, '0')}`, designation: x.designation, office: x.office, place, district: d, cadre: '', remarks: '' }); added++;
+        }
+      }
+      if (added) audit(c, 'create', 'position', null, `${one || 'બધા જિલ્લા'}: એકસાથે ${added} જગ્યા ઉમેરી`, { items });
+      return { added, skipped };
+    });
+    return c.json(r, 201);
+  });
+  // ખાલી પોર્ટલમાં કલ્પિત માહિતી ભરો, અને પછી તે કાઢીને ફરી ખાલી કરો
+  app.post('/demo', role('admin'), (c) => {
+    db.tx(() => {
+      if (['positions', 'officers', 'orders'].some((t) => db.get(`SELECT 1 FROM ${t} LIMIT 1`)) || isDemo()) throw new AppError(409, 'પોર્ટલમાં પહેલેથી માહિતી છે, તેથી કલ્પિત માહિતી ઉમેરી ન શકાય');
+      const u = c.get('user').id; loadDemo(db, { operator: u, approver: u }); audit(c, 'setup', 'system', null, 'કલ્પિત માહિતી ભરી');
+    });
+    return c.json({ ok: true }, 201);
+  });
+  app.post('/demo/clear', role('admin'), async (c) => {
+    const b = await body(c), u = c.get('user'), ip = getIp(c), key = `pw:${u.username}`;
+    if (!isDemo()) throw new AppError(409, 'પોર્ટલમાં કલ્પિત માહિતી નથી');
+    A.assertNotThrottled(db, key, ip);
+    if (typeof b.password !== 'string' || !(await A.verifyPassword(b.password.slice(0, 200), db.get('SELECT pw_hash FROM users WHERE id = ?', u.id).pw_hash))) { A.noteFailure(db, key, ip); throw bad('પાસવર્ડ ખોટો છે'); }
+    db.tx(() => {
+      if (!isDemo()) throw new AppError(409, 'પોર્ટલમાં કલ્પિત માહિતી નથી');
+      for (const t of ['order_items', 'direct_moves', 'postings', 'orders']) db.run(`DELETE FROM ${t}`);
+      const keep = '(SELECT file_id FROM templates WHERE file_id IS NOT NULL)'; db.run(`DELETE FROM file_chunks WHERE file_id NOT IN ${keep}`); db.run(`DELETE FROM files WHERE id NOT IN ${keep}`);
+      db.run('DELETE FROM positions'); db.run('DELETE FROM officers'); db.run("DELETE FROM terms WHERE kind IN ('office','place','cadre')"); db.run("DELETE FROM settings WHERE key = 'demo'");
+      audit(c, 'delete', 'system', null, 'કલ્પિત માહિતી કાઢીને પોર્ટલ ખાલી કર્યું');
+    });
+    return c.json({ ok: true });
   });
   app.put('/positions/:id', role(...EDIT), async (c) => {
     const b = await body(c), p = positionOf(id(c.req.param('id'))), o = { ...positionInput(b), active: b.active === false || b.active === 0 ? 0 : 1 }, d = diff(p, o);

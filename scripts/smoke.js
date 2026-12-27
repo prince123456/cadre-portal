@@ -16,20 +16,31 @@ try {
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   page.on('request', (r) => r.url().endsWith('/api/boot') && boots.push(1));
   await page.goto(BASE); for (const [k, v] of Object.entries({ token: 'smoke', name: 'Smoke', username: 'boss', password: PW })) await page.fill(`[name=${k}]`, v);
-  await page.check('[name=demo]'); await page.click('[type=submit]'); await page.click('dialog [data-x]'); await page.waitForSelector('[name=token]', { state: 'detached' });
-  await page.fill('[name=username]', 'boss'); await page.fill('[name=password]', PW); await page.click('[type=submit]'); await page.waitForSelector('.kpis');
+  await page.click('[type=submit]'); await page.waitForSelector('[name=token]', { state: 'detached' });
+  await page.fill('[name=username]', 'boss'); await page.fill('[name=password]', PW); await page.click('[type=submit]'); await page.waitForSelector('.start');
+  await page.click('[data-demo]'); await page.click('dialog [type=submit]'); await page.waitForSelector('.demo'); // ખાલી પોર્ટલમાં કલ્પિત માહિતી
   boots.length = 0; await page.reload(); await page.waitForSelector('.kpis'); assert.equal(boots.length, 1, 'boot વિનંતી એક જ હોવી જોઈએ');
   const open = async (h) => { await page.evaluate((x) => { document.querySelector('#main').dataset.old = 1; location.hash = `#/${x}`; }, h); await page.waitForSelector('#main:not([data-old]) h1'); };
   for (const lang of ['gu', 'en']) {
     for (const h of ['districts', 'officers', 'officer/1', 'positions', 'position/1', 'vacancies', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
     await page.click('.side [data-lang]'); await page.waitForSelector('.kpis');
   }
+  // જિલ્લો ક્લિક કરતાં નેટવર્કની રાહ વગર ખૂલે
+  await page.route('**/api/districts', () => {}); await page.click('.tile:has-text("ખેડા")'); await page.waitForSelector('.hop', { timeout: 500 }); await page.selectOption('.hop select', 'સુરત'); await page.waitForSelector('h1:has-text("સુરત")', { timeout: 500 }); await page.unroute('**/api/districts');
   // જવાબ જ ન આવે: તરત સંકેત, પછી ભૂલ અને ફરી પ્રયત્નનું બટન
   await page.route('**/api/orders*', () => {}); await page.evaluate(() => { location.hash = '#/orders'; });
   await page.waitForSelector('#main[aria-busy]'); await page.waitForSelector('#bar.on', { state: 'attached' }); await page.waitForSelector('[data-retry]');
   await page.unroute('**/api/orders*'); await page.click('[data-retry]'); await page.waitForSelector('#main table'); await page.waitForSelector('#bar:not(.on)', { state: 'attached' });
   // એક વાર નિષ્ફળ જાય તો આપમેળે ફરી
-  let n = 0; await page.route('**/api/dashboard', (r) => (n++ ? r.continue() : r.fulfill({ status: 503, body: 'x' }))); await open(''); await page.waitForSelector('.kpis'); assert.equal(n, 2);
+  await open(''); let n = 0; await page.route('**/api/dashboard', (r) => (n++ ? r.continue() : r.fulfill({ status: 503, body: 'x' }))); await page.reload(); await page.waitForSelector('.kpis'); assert.equal(n, 2); await page.unroute('**/api/dashboard');
+  // કલ્પિત માહિતી કાઢો, પછી ખાલી પોર્ટલ પર એડમિનનું આખું કામ: જગ્યાઓ, નવા અધિકારી, અદલાબદલી
+  const ok = async () => { await page.click('dialog [type=submit]'); await page.waitForSelector('dialog', { state: 'detached' }); };
+  await open('manage'); await page.click('[data-undemo]'); await page.fill('dialog [name=password]', PW); await ok(); await page.waitForSelector('.start [data-demo]');
+  await open(`district/${encodeURIComponent('ખેડા')}`); await page.click('.empty [data-bulk]'); await page.fill('dialog tr[data-i="1"] [data-f=count]', '1'); await page.fill('dialog tr[data-i="0"] [data-f=count]', '1'); await ok(); await page.waitForSelector('.person.is-v');
+  assert.equal(await page.locator('.person.is-v').count(), 2);
+  for (const n of ['પહેલા અધિકારી', 'બીજા અધિકારી']) { await page.click('.person.is-v [data-chg]'); if (n[0] === 'બ') await page.click('dialog [data-new-off]'); await page.fill('dialog [name=name]', n); await ok(); await page.waitForSelector(`.person:has-text("${n}")`); }
+  const names = () => page.locator('.person .main').allInnerTexts(), before = await names(); await page.click('.person [data-chg]'); await page.click('dialog .combo input'); await page.click('dialog .combo li'); await page.waitForSelector('dialog .v-swap'); await page.fill('dialog [name=reason]', 'test'); await ok();
+  await page.waitForFunction((x) => document.querySelector('.person .main').innerText !== x, before[0]); assert.deepEqual(await names(), before.reverse());
   // લખવાની વિનંતી કદી આપમેળે ફરી ન થાય
   let w = 0; await page.route('**/api/logout', () => { w++; }); await page.click('[data-out]'); await page.waitForSelector('#toast.bad, [name=username]'); await page.waitForTimeout(1200); assert.equal(w, 1);
   assert.deepEqual(errors, []); console.log('બ્રાઉઝર ચકાસણી પાસ');

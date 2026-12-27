@@ -1,19 +1,12 @@
 import { nowIso, todayIST } from './util.js';
 import { renderOrder, getOrder, saveFile, syncFrom } from './orders.js';
 import { MIME } from './docs/upload.js';
-import { DISTRICTS, MAIN_TYPE } from './gujarat.js';
+import { DISTRICTS, STANDARD as T } from './gujarat.js';
 
 // જિલ્લાનાં નામ સાચાં છે; અધિકારીઓનાં નામ, જગ્યાઓની સંખ્યા અને ઓર્ડર કલ્પિત છે. ઇમેઇલ .invalid પર.
 const FIRST = [['આરવ', 'Aarav'], ['દિશા', 'Disha'], ['કેતન', 'Ketan'], ['મીરા', 'Meera'], ['નીલેશ', 'Nilesh'], ['પૂજા', 'Pooja'], ['રાકેશ', 'Rakesh'], ['સોનલ', 'Sonal'], ['તુષાર', 'Tushar'], ['વૈશાલી', 'Vaishali'], ['યશ', 'Yash'], ['હેતલ', 'Hetal'], ['જયેશ', 'Jayesh'], ['ક્રિના', 'Krina'], ['લલિત', 'Lalit'], ['અમી', 'Ami'], ['ભાવિન', 'Bhavin'], ['ચાર્મી', 'Charmi'], ['ધવલ', 'Dhaval'], ['ઈશાની', 'Ishani']];
 const LAST = [['દીપવાલા', 'Deepwala'], ['સાગરિયા', 'Sagariya'], ['વનરાજી', 'Vanraji'], ['કમલકર', 'Kamalkar'], ['નભેસરા', 'Nabhesara']];
 const CADRE = ['અધિક કલેક્ટર સંવર્ગ', 'Additional Collector cadre'];
-const T = {
-  main: [MAIN_TYPE.gu, MAIN_TYPE.en, 'કલેક્ટર કચેરી', 'Collector Office'],
-  dev: ['નાયબ જિલ્લા વિકાસ અધિકારી', 'Deputy District Development Officer', 'જિલ્લા પંચાયત કચેરી', 'District Panchayat Office'],
-  sec: ['નાયબ સચિવ', 'Deputy Secretary', 'સચિવાલય', 'Secretariat'],
-  dir: ['સંયુક્ત નિયામક', 'Joint Director', 'નિયામક કચેરી', 'Directorate'],
-  mun: ['નાયબ મ્યુનિસિપલ કમિશનર', 'Deputy Municipal Commissioner', 'મહાનગરપાલિકા', 'Municipal Corporation'],
-};
 const EXTRA = { ગાંધીનગર: [['sec', 14], ['dir', 4]], અમદાવાદ: [['mun', 8]], સુરત: [['mun', 3]], વડોદરા: [['mun', 2]], રાજકોટ: [['mun', 1]] };
 const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 

@@ -41,10 +41,22 @@ const part = (p) => p.catch(() => { throw new Error('પોર્ટલ અપ�
 export async function api(path, body, method) {
   const o = { method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { 'x-requested-with': 'cadre' } };
   if (body instanceof FormData) o.body = body; else if (body !== undefined) { o.body = JSON.stringify(body); o.headers['content-type'] = 'application/json'; }
-  const r = await send(path, o); if (r.file) return r.file;
+  const write = o.method !== 'GET'; if (write) fresh();
+  let r; try { r = await send(path, o); } finally { if (write) fresh(); }
+  if (r.file) return r.file;
   let j; try { j = JSON.parse(r.text); } catch { j = { error: 'સર્વરનો જવાબ સમજાયો નહીં' }; if (r.ok) throw new Error(j.error); }
   if (!r.ok) { const e = Object.assign(new Error(j.error), j, { status: r.status }); if ((r.status === 401 && path !== '/login') || j.must_change) onAuth(e); throw e; }
   return j;
+}
+// છેલ્લે મળેલી માહિતી તરત બતાવો અને પાછળથી તાજી કરો. કોઈ પણ ફેરફાર પછી આ યાદી ખાલી થાય છે.
+const kept = new Map(); let gen = 0, onFresh = () => {};
+const fresh = () => { gen++; kept.clear(); };
+export const setFreshHandler = (f) => { onFresh = f; };
+export async function quick(path) {
+  const pull = async () => { const g = gen, v = await api(path); if (g === gen) kept.set(path, { v, s: JSON.stringify(v), at: Date.now() }); return v; }, k = kept.get(path);
+  if (!k) return pull();
+  if (Date.now() - k.at > 3000) { k.at = Date.now(); pull().then((v) => { if (JSON.stringify(v) !== k.s) onFresh(); }, () => {}); }
+  return k.v;
 }
 export async function save(path) {
   const r = await api(path), b = await r.blob(), n = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(r.headers.get('content-disposition'))?.[1] ?? 'file');
