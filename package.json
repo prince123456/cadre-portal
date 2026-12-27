@@ -1,0 +1,35 @@
+{
+  "name": "cadre-portal",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "કેડર મેનેજમેન્ટ પોર્ટલ",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node --disable-warning=ExperimentalWarning src/node.js",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "cf:dev": "npm run build && wrangler dev",
+    "cf:check": "npm run build && wrangler deploy --dry-run --outdir .wrangler/dry",
+    "cf:deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "cfb": "^1.2.2",
+    "fflate": "^0.8.4",
+    "hono": "^5.0.6"
+  },
+  "devDependencies": {
+    "@fontsource/noto-sans-gujarati": "^6.0.0",
+    "acorn": "^8.19.2",
+    "docx-preview": "^0.4.1",
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "^6.5.438",
+    "wrangler": "^4.177.0"
+  }
+}

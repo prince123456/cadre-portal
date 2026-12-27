@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cadre-portal",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "CadreStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CadreStore"] }],
+  "observability": { "enabled": true },
+  // ભૂલથી કંઈ જાહેર ન થાય તે માટે બંને બંધ છે.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "digna.dworld.store", "custom_domain": true }]
+}

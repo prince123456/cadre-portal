@@ -1,0 +1,101 @@
+import { tr, lang } from './i18n.js';
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const show = (v) => (v === null || v === undefined || v === false ? '' : v instanceof Raw ? v.s : Array.isArray(v) ? v.map(show).join('') : String(v).replace(/[&<>"']/g, (c) => ESC[c]));
+/** દરેક કિંમત આપમેળે escape થાય છે, તેથી વપરાશકર્તાનું લખાણ HTML તરીકે ચાલતું નથી */
+export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + show(v[i - 1]) + x));
+export const $ = (q, r = document) => r.querySelector(q);
+export const $$ = (q, r = document) => [...r.querySelectorAll(q)];
+export const fmt = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+export const fmtAt = (d) => (d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }) : '');
+export const place = (p, s = '') => (p[`${s}office`] ? `${p[`${s}office`]}, ${p[`${s}place`]}` : '');
+let onAuth = () => {};
+export const setAuthHandler = (f) => { onAuth = f; };
+export async function api(path, body, method) {
+  const o = { method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { 'x-requested-with': 'cadre' } };
+  if (body instanceof FormData) o.body = body; else if (body !== undefined) { o.body = JSON.stringify(body); o.headers['content-type'] = 'application/json'; }
+  let r; try { r = await fetch('/api' + path, o); } catch { throw new Error('સર્વર સાથે જોડાણ થતું નથી. ઇન્ટરનેટ તપાસો.'); }
+  if (r.headers.get('content-disposition') && r.ok) return r;
+  const j = await r.json().catch(() => ({ error: 'સર્વરનો જવાબ સમજાયો નહીં' }));
+  if (!r.ok) { const e = Object.assign(new Error(j.error), j, { status: r.status }); if ((r.status === 401 && path !== '/login') || j.must_change) onAuth(e); throw e; }
+  return j;
+}
+export async function save(path) {
+  const r = await api(path), b = await r.blob(), n = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(r.headers.get('content-disposition'))?.[1] ?? 'file');
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: n }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+let tt;
+export function toast(m, isBad) { const t = $('#toast'); t.textContent = m; t.className = isBad ? 'on bad' : 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, isBad ? 6000 : 3500); }
+export const formData = (f) => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+export const errBox = (e) => (e.errors?.length > 1 ? html`<ul>${e.errors.map((x) => html`<li>${x}</li>`)}</ul>` : html`${e.message}`);
+
+/** ફોર્મવાળું dialog. onSave નિષ્ફળ જાય તો ભૂલ અંદર જ બતાવે. */
+export function modal({ title, body, ok = 'સાચવો', danger, onSave, ready }) {
+  return new Promise((done) => {
+    const d = document.createElement('dialog'); d.setAttribute('aria-label', title);
+    d.innerHTML = html`<form method="dialog"><h2>${title}</h2><div class="err" role="alert"></div>${body}<div class="foot"><button type="button" class="sec" data-x>${onSave ? 'રહેવા દો' : 'બંધ કરો'}</button>${onSave && html`<button type="submit" class="${danger ? 'danger' : ''}">${ok}</button>`}</div></form>`;
+    document.body.append(d); const f = $('form', d); let r = null;
+    $('[data-x]', d).onclick = () => d.close(); d.onclose = () => { d.remove(); done(r); };
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const b = $('[type=submit]', f); if (!b || b.disabled) return; b.disabled = true;
+      try { r = (await onSave(formData(f), f)) ?? true; d.close(); } catch (x) { $('.err', f).innerHTML = errBox(x); $('.err', f).scrollIntoView({ block: 'center' }); } finally { b.disabled = false; }
+    };
+    d.showModal(); ready?.(d);
+  });
+}
+let cid = 0;
+/** શોધીને પસંદ કરવાની યાદી. items: [{id,label,sub,vac}] */
+export function combo(host, { items, value, placeholder, label, name, onPick }) {
+  const n = `cb${++cid}`; let cur = items.find((i) => i.id === value) ?? null, list = [], at = -1;
+  host.classList.add('combo');
+  host.innerHTML = html`<input id="${n}" role="combobox" aria-expanded="false" aria-controls="${n}l" aria-autocomplete="list" aria-label="${label}" autocomplete="off" placeholder="${placeholder}" value="${tr(cur?.label ?? '')}">${name && html`<input type="hidden" name="${name}" value="${cur?.id ?? ''}">`}<ul id="${n}l" role="listbox" hidden></ul>`;
+  const inp = $('input', host), ul = $('ul', host), hid = $('[type=hidden]', host);
+  const close = () => { ul.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); };
+  const mark = () => { $$('li', ul).forEach((l, i) => l.setAttribute('aria-selected', i === at)); const l = ul.children[at]; if (l?.id) { inp.setAttribute('aria-activedescendant', l.id); l.scrollIntoView({ block: 'nearest' }); } };
+  const open = (q) => {
+    const w = q.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
+    list = items.filter((i) => { const s = `${i.label} ${i.sub ?? ''}${lang === 'en' ? ` ${tr(i.label)} ${tr(i.sub ?? '')}` : ''}`.toLowerCase(); return w.every((x) => s.includes(x)); }).slice(0, 60); at = -1;
+    ul.innerHTML = list.length ? html`${list.map((i, k) => html`<li role="option" id="${n}o${k}" data-k="${k}">${i.label} ${i.vac && html`<span class="tag vac">ખાલી</span>`}<span class="soft">${i.sub}</span></li>`)}` : html`<li class="soft">કંઈ મળ્યું નથી</li>`;
+    ul.hidden = false; inp.setAttribute('aria-expanded', 'true');
+  };
+  const pick = (i) => { cur = i; inp.value = tr(i?.label ?? ''); if (hid) hid.value = i?.id ?? ''; close(); onPick?.(i); };
+  inp.onfocus = () => { inp.select(); open(''); }; inp.oninput = () => open(inp.value);
+  inp.onblur = () => setTimeout(() => { if (!host.isConnected) return; close(); if (!inp.value.trim() && cur) pick(null); else inp.value = tr(cur?.label ?? ''); }, 160);
+  inp.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (ul.hidden) open(''); at = Math.max(0, Math.min(list.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); }
+    else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); if (list[at] ?? (list.length === 1 && list[0])) pick(list[at] ?? list[0]); }
+    else if (e.key === 'Escape' && !ul.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  ul.onmousedown = (e) => { e.preventDefault(); const l = e.target.closest('[data-k]'); if (l) { pick(list[l.dataset.k]); inp.blur(); } };
+}
+/** Word ફાઇલનું સાચું પ્રીવ્યૂ; બીજા પ્રકાર માટે લખાણ */
+export async function showDoc(box, path) {
+  box.innerHTML = html`<p class="soft">પ્રીવ્યૂ તૈયાર થાય છે…</p>`;
+  try {
+    const r = await api(path), blob = await r.blob();
+    if (/wordprocessingml/.test(blob.type)) {
+      const { renderAsync } = await import('docx-preview'); box.innerHTML = '';
+      await renderAsync(blob, box, null, { renderAltChunks: false, useBase64URL: true, ignoreLastRenderedPageBreak: true });
+      for (const a of $$('a[href]', box)) if (!/^(https?:|mailto:|#)/i.test(a.getAttribute('href'))) a.removeAttribute('href');
+      const w = $('.docx-wrapper', box), sec = $('section.docx', box);
+      // પાનું ખાનાની પહોળાઈમાં સમાવો; વાંચી ન શકાય એટલું નાનું ન કરો
+      if (w && sec) { const full = sec.offsetWidth, fit = () => { const cs = getComputedStyle(box), z = (box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) / full; w.style.zoom = Math.max(.55, Math.min(1, z)); }; fit(); new ResizeObserver(fit).observe(box); }
+      return 'docx';
+    }
+    const j = await api(`${path}${path.includes('?') ? '&' : '?'}as=text`);
+    box.innerHTML = html`<p class="small soft">.${j.kind} ફાઇલનું લખાણ અહીં દેખાય છે. મૂળ લેઆઉટ જોવા ફાઇલ ડાઉનલોડ કરીને ખોલો.</p><pre>${j.text}</pre>`;
+    return j.kind;
+  } catch (e) { box.innerHTML = html`<p class="err">${e.message}</p>`; return null; }
+}
+export function printDoc(box) { let p = $('#print'); p?.remove(); p = document.createElement('div'); p.id = 'print'; p.innerHTML = box.innerHTML; document.body.append(p); window.print(); }
+/** PDF માંથી લખાણ, બ્રાઉઝરમાં જ */
+export async function pdfText(file) {
+  const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs'); pdf.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  const task = pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }), doc = await task.promise; let out = '';
+  for (let i = 1; i <= Math.min(doc.numPages, 30); i++) {
+    const { items } = await (await doc.getPage(i)).getTextContent(); let y = null;
+    for (const t of items) { if (!('str' in t)) continue; if (y !== null && Math.abs(t.transform[5] - y) > 4 && !out.endsWith('\n')) out += '\n'; out += t.str; if (t.hasEOL && !out.endsWith('\n')) out += '\n'; if (t.str.trim()) y = t.transform[5]; }
+    out += '\n';
+  }
+  await task.destroy(); return out.trim();
+}
