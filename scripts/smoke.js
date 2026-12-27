@@ -27,7 +27,7 @@ try {
   }
   // સાઇડ મેનુની દરેક લિંક સાચા ક્લિકથી, મોટી સ્ક્રીન અને મોબાઇલ બંને પર
   for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 800 }); const links = page.locator('.side nav a'), count = await links.count(); assert.equal(count, 11);
+    await page.setViewportSize({ width, height: 800 }); const links = page.locator('.side nav a'), count = await links.count(); assert.equal(count, 12);
     for (let i = count - 1; i >= 0; i--) {
       if (width < 860) await page.click('[data-menu]');
       const key = await links.nth(i).getAttribute('data-n'); await page.evaluate(() => { document.querySelector('#main').dataset.old = 1; }); await links.nth(i).click();

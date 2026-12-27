@@ -1,3 +1,4 @@
+import { reportUI } from './reports.js';
 import { html, $, $$, fmt, fmtAt, place, api, save, toast, formData, errBox, modal, combo, showDoc, printDoc, pdfText, setAuthHandler, quick, setFreshHandler } from './lib.js';
 import { tr, lang, setLang, setData } from './i18n.js';
 import { moveView, tileMap, districtBody } from './views.js';
@@ -47,16 +48,16 @@ function setupPage() {
 setAuthHandler((e) => (e.must_change ? passwordPage(true) : S.user && loginPage('સમય પૂરો થયો હોવાથી ફરી લોગિન કરો.')));
 
 /* ---------- માળખું ---------- */
-const NAV = [['', 'ડેશબોર્ડ'], ['districts', 'જિલ્લાવાર'], ['officers', 'અધિકારીઓ'], ['positions', 'જગ્યાઓ'], ['vacancies', 'વેકન્સી'], ['orders', 'ટ્રાન્સફર ઓર્ડર'], ['history', 'બદલીનો ઇતિહાસ'], null, ['manage', 'સંચાલન', isAdmin], ['templates', 'ઓર્ડર ફોર્મેટ', () => S.user.role !== 'viewer'], ['users', 'યુઝર', isAdmin], ['audit', 'ઓડિટ લોગ', isAdmin]];
+const NAV = [['', 'ડેશબોર્ડ'], ['reports','અહેવાલો'], ['districts', 'જિલ્લાવાર'], ['officers', 'અધિકારીઓ'], ['positions', 'જગ્યાઓ'], ['vacancies', 'વેકન્સી'], ['orders', 'ટ્રાન્સફર ઓર્ડર'], ['history', 'બદલીનો ઇતિહાસ'], null, ['manage', 'સંચાલન', isAdmin], ['templates', 'ઓર્ડર ફોર્મેટ', () => S.user.role !== 'viewer'], ['users', 'યુઝર', isAdmin], ['audit', 'ઓડિટ લોગ', isAdmin]];
 function shell() {
-  $('#app').innerHTML = html`<div class="shell"><div class="shade"></div><aside class="side"><div class="logo"><img src="/icon.svg" alt="">કેડર પોર્ટલ</div><nav aria-label="મુખ્ય">${NAV.map((n) => (!n ? (S.user.role !== 'viewer' && html`<hr>`) : (!n[2] || n[2]()) && html`<a href="#/${n[0]}" data-n="${n[0]}">${n[1]}</a>`))}</nav><div class="who"><b>${S.user.name}</b><br>${ROLE[S.user.role]}<br>${langBtn()}<br><button class="link" data-pw>પાસવર્ડ બદલો</button><button class="link" data-out>લોગઆઉટ</button></div></aside>
+  $('#app').innerHTML = html`<div class="shell"><div class="shade"></div><aside class="side"><div class="logo"><img src="/icon.svg" alt="">કેડર પોર્ટલ</div><nav aria-label="મુખ્ય">${NAV.map((n) => (!n ? (S.user.role !== 'viewer' && html`<hr>`) : (!n[2] || n[2]()) && html`<a href="#/${n[0]}" data-n="${n[0]}">${n[0]==='reports' && lang==='en'?'Reports':n[1]}</a>`))}</nav><div class="who"><b>${S.user.name}</b><br>${ROLE[S.user.role]}<br>${langBtn()}<br><button class="link" data-pw>પાસવર્ડ બદલો</button><button class="link" data-out>લોગઆઉટ</button></div></aside>
   <div><div class="top"><button data-menu aria-label="મેનુ ખોલો">☰</button><span style="flex:1">કેડર પોર્ટલ</span>${langBtn()}</div>${S.demo && html`<div class="demo">ડેમો: અધિકારીઓનાં નામ, જગ્યાઓ અને ઓર્ડર કલ્પિત છે</div>`}<main id="main" tabindex="-1"></main></div></div>`;
   // કંઈ પરત ન કરવું: onclick માંથી false પરત થાય તો બ્રાઉઝર લિંક ખોલતું નથી
   const nav = (o) => { document.body.classList.toggle('nav-open', o); };
   $('[data-menu]').onclick = () => nav(true); $('.shade').onclick = () => nav(false); $('.side nav').onclick = () => nav(false);
   $('[data-pw]').onclick = () => { location.hash = '#/password'; }; $('[data-out]').onclick = async () => { await tryDo(() => api('/logout', {})); loginPage(); };
 }
-const PAGES = { '': dashboard, districts, district, manage, officers, officer, positions, position, vacancies, orders, order, 'order-edit': orderEdit, history: historyPage, templates, template, users, audit };
+const PAGES = { reports, '': dashboard, districts, district, manage, officers, officer, positions, position, vacancies, orders, order, 'order-edit': orderEdit, history: historyPage, templates, template, users, audit };
 let seq = 0;
 async function route(quiet = false) {
   if (!S.user) return; quiet = quiet === true;
@@ -463,3 +464,34 @@ async function audit(m, _, q) {
 }
 
 boot().catch((e) => { $('#app').innerHTML = html`<p class="boot">${e.message}</p>`; });
+
+async function reports(m) {
+ const gu=lang==='gu'
+ async function all(route){
+   const result=[]
+   for(let page=1;;page++){
+     const {rows,total}=await api('/'+route+'?page='+page+'&size=100')
+     if(!rows.length&&result.length<total)throw Error(gu?'માહિતી ફરી લોડ કરો':'Reload records')
+     result.push(...rows)
+     if(result.length>=total||!rows.length)return result
+   }
+ }
+ const [off,positions,history,orders,log]=await Promise.all(['officers','positions','history','orders',...(isAdmin()?['audit']:[])].map(all))
+ const seats=positions.map(p=>({seat:p.code,post:p.designation,district:p.district,office:p.office,place:p.place,cadre:p.cadre,name:p.officer_name,status:p.officer_id?(gu?'ભરેલી':'Filled'):(gu?'ખાલી':'Vacant'),occupied:!!p.officer_id,since:p.officer_id?p.since:p.vacant_since}))
+ const people=off.map(p=>({...{code:p.code,name:p.name,cadre:p.cadre,post:p.designation,district:p.district,office:p.office,place:p.place,status:gu?FSTAT[p.status]:p.status,since:p.since},...(canExport()?{join:p.joined_service}:{})}))
+ const moves=history.map(h=>({code:h.code,name:h.name,number:h.number,date:h.order_date||h.joined_on||h.relieved_on,from:[h.from_designation,h.from_office,h.from_place].filter(Boolean).join(', '),to:[h.to_designation,h.to_office,h.to_place].filter(Boolean).join(', '),origin:h.from_district,destination:h.to_district,released:h.relieved_on,joined:h.joined_on,status:h.status}))
+ const ps=[people,'code name cadre post district place office status since'+(canExport()?' join':''),'district place post office cadre status name',canExport()?'since join':'since']
+ const ss=[seats,'seat post district place office cadre status name since','district place office post cadre status seat name','since']
+ const sets={
+  0:ps,1:ss,2:[seats.filter(x=>!x.occupied),...ss.slice(1)],
+  3:[people.filter((_,i)=>!off[i].position_id&&!off[i].designation&&off[i].status==='active'),...ps.slice(1)],
+  4:[moves,'number date code name from origin to destination released joined status','origin destination name from to status','date released joined'],
+  5:[orders.map(o=>({number:o.number||o.id,subject:o.subject,date:o.order_date,effective:o.effective_date,items:o.items,status:gu?OSTAT[o.status]?.[0]:o.status})),'number subject date effective items status','status number','date effective'],
+  6:[...ss,'district'],7:[...ss,'post'],
+  8:[people.filter((_,i)=>off[i].status==='retired'),...ps.slice(1)]
+ }
+ if(isAdmin())sets[9]=[log.map(a=>({date:a.at,user:a.username,role:a.role,kind:a.entity,details:a.summary})),'date user role kind details','role user kind','date']
+ if(canExport()&&people.some(p=>p.join))sets[10]=[...ps.slice(0,3),'join since']
+ m.innerHTML=html`<h1 data-raw>${gu?'અહેવાલો':'Reports'}</h1><div data-reports></div>`
+ reportUI($('[data-reports]',m),sets,gu,canExport())
+}
