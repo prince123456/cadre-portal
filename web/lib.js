@@ -11,12 +11,38 @@ export const fmtAt = (d) => (d ? new Date(d).toLocaleString('en-GB', { timeZone:
 export const place = (p, s = '') => (p[`${s}office`] ? `${p[`${s}office`]}, ${p[`${s}place`]}` : '');
 let onAuth = () => {};
 export const setAuthHandler = (f) => { onAuth = f; };
+// ઉપરની પ્રગતિ પટ્ટી: કોઈ પણ વિનંતી ચાલુ હોય ત્યાં સુધી
+let busy = 0, bt;
+const progress = (n) => { busy += n; clearTimeout(bt); if (busy) bt = setTimeout(() => $('#bar').classList.add('on'), 80); else $('#bar').classList.remove('on'); };
+const LIMIT = { read: [8e3, 10e3], write: [60e3], file: 90e3, ...window.__limits };
+async function once(path, o, ms) {
+  const a = new AbortController(); let t = setTimeout(() => a.abort(), ms);
+  try {
+    const r = await fetch('/api' + path, { ...o, signal: a.signal });
+    if (r.ok && r.headers.get('content-disposition')) { clearTimeout(t); t = setTimeout(() => a.abort(), LIMIT.file); return { ok: true, file: new Response(await r.blob(), { headers: r.headers }) }; }
+    return { ok: r.ok, status: r.status, text: await r.text() };
+  } finally { clearTimeout(t); }
+}
+/** દરેક વિનંતીને સમય મર્યાદા છે. માત્ર વાંચવાની વિનંતી એક વાર આપમેળે ફરી થાય છે; લખવાની કદી નહીં, જેથી કંઈ બે વાર ન સચવાય. */
+async function send(path, o) {
+  const read = o.method === 'GET', tries = read ? LIMIT.read : LIMIT.write; progress(1);
+  try {
+    for (let i = 0; ; i++) {
+      const last = i === tries.length - 1;
+      try { const r = await once(path, o, tries[i]); if (r.ok || r.status < 500 || last) return r; } catch (e) {
+        if (last) throw new Error(e.name !== 'AbortError' ? 'સર્વર સાથે જોડાણ થતું નથી. ઇન્ટરનેટ તપાસો.' : read ? 'સર્વરનો જવાબ મોડો આવે છે. ફરી પ્રયત્ન કરો.' : 'સર્વરનો જવાબ મળ્યો નહીં. ફરી કરતા પહેલાં તપાસો કે ફેરફાર સચવાયો છે કે નહીં.');
+      }
+      await new Promise((f) => setTimeout(f, 500));
+    }
+  } finally { progress(-1); }
+}
+// સાઇટ અપડેટ થયા પછી જૂના ખુલ્લા પાનાને પોતાની ફાઇલ ન મળે તો
+const part = (p) => p.catch(() => { throw new Error('પોર્ટલ અપડેટ થયું છે અથવા ઇન્ટરનેટ બંધ છે. પાનું ફરી ખોલો.'); });
 export async function api(path, body, method) {
   const o = { method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { 'x-requested-with': 'cadre' } };
   if (body instanceof FormData) o.body = body; else if (body !== undefined) { o.body = JSON.stringify(body); o.headers['content-type'] = 'application/json'; }
-  let r; try { r = await fetch('/api' + path, o); } catch { throw new Error('સર્વર સાથે જોડાણ થતું નથી. ઇન્ટરનેટ તપાસો.'); }
-  if (r.headers.get('content-disposition') && r.ok) return r;
-  const j = await r.json().catch(() => ({ error: 'સર્વરનો જવાબ સમજાયો નહીં' }));
+  const r = await send(path, o); if (r.file) return r.file;
+  let j; try { j = JSON.parse(r.text); } catch { j = { error: 'સર્વરનો જવાબ સમજાયો નહીં' }; if (r.ok) throw new Error(j.error); }
   if (!r.ok) { const e = Object.assign(new Error(j.error), j, { status: r.status }); if ((r.status === 401 && path !== '/login') || j.must_change) onAuth(e); throw e; }
   return j;
 }
@@ -74,7 +100,7 @@ export async function showDoc(box, path) {
   try {
     const r = await api(path), blob = await r.blob();
     if (/wordprocessingml/.test(blob.type)) {
-      const { renderAsync } = await import('docx-preview'); box.innerHTML = '';
+      const { renderAsync } = await part(import('docx-preview')); box.innerHTML = '';
       await renderAsync(blob, box, null, { renderAltChunks: false, useBase64URL: true, ignoreLastRenderedPageBreak: true });
       for (const a of $$('a[href]', box)) if (!/^(https?:|mailto:|#)/i.test(a.getAttribute('href'))) a.removeAttribute('href');
       const w = $('.docx-wrapper', box), sec = $('section.docx', box);
@@ -90,7 +116,7 @@ export async function showDoc(box, path) {
 export function printDoc(box) { let p = $('#print'); p?.remove(); p = document.createElement('div'); p.id = 'print'; p.innerHTML = box.innerHTML; document.body.append(p); window.print(); }
 /** PDF માંથી લખાણ, બ્રાઉઝરમાં જ */
 export async function pdfText(file) {
-  const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs'); pdf.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  const pdf = await part(import('pdfjs-dist/legacy/build/pdf.mjs')); pdf.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
   const task = pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }), doc = await task.promise; let out = '';
   for (let i = 1; i <= Math.min(doc.numPages, 30); i++) {
     const { items } = await (await doc.getPage(i)).getTextContent(); let y = null;

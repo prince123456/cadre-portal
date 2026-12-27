@@ -29,11 +29,11 @@ function bindAuth(fn) { const f = $('#app form'); f.onsubmit = async (e) => { e.
 function loginPage(msg = '') {
   S.user = null;
   authPage(html`<h1>કેડર પોર્ટલ</h1><p class="soft">અધિકારીઓ, જગ્યાઓ અને બદલી</p><form><div class="err" role="alert">${msg}</div>${field('યુઝરનેમ', 'username', '', { req: 1, ac: 'username' })}${field('પાસવર્ડ', 'password', '', { req: 1, type: 'password', ac: 'current-password' })}<button type="submit">લોગિન</button></form>`);
-  bindAuth(async (d) => { S.user = (await api('/login', d)).user; await start(); });
+  bindAuth(async (d) => { await api('/login', d); await boot(); });
 }
 function passwordPage(first) {
   authPage(html`<h1>પાસવર્ડ બદલો</h1><p class="soft">${first ? 'આગળ વધતા પહેલાં તમારો પોતાનો પાસવર્ડ રાખો.' : ''} ઓછામાં ઓછા 10 અક્ષર.</p><form><div class="err" role="alert"></div>${field('હાલનો પાસવર્ડ', 'current', '', { req: 1, type: 'password', ac: 'current-password' })}${field('નવો પાસવર્ડ', 'password', '', { req: 1, type: 'password', ac: 'new-password' })}${field('નવો પાસવર્ડ ફરીથી', 'again', '', { req: 1, type: 'password', ac: 'new-password' })}<button type="submit">પાસવર્ડ બદલો</button>${!first && html`<p style="margin:1rem 0 0"><a href="#/">પાછા જાઓ</a></p>`}</form>`);
-  bindAuth(async (d) => { if (d.password !== d.again) throw new Error('બંને નવા પાસવર્ડ સરખા નથી'); await api('/password', d); toast('પાસવર્ડ બદલાયો'); location.hash = '#/'; await start(); });
+  bindAuth(async (d) => { if (d.password !== d.again) throw new Error('બંને નવા પાસવર્ડ સરખા નથી'); await api('/password', d); toast('પાસવર્ડ બદલાયો'); location.hash = '#/'; await boot(); });
 }
 function setupPage() {
   authPage(html`<h1>પ્રથમ સેટઅપ</h1><p class="soft">પહેલું એડમિન ખાતું બનાવો. ટોકન સર્વરની ગોઠવણીમાંથી મળશે.</p><form><div class="err" role="alert"></div>${field('સેટઅપ ટોકન', 'token', '', { req: 1, type: 'password' })}${field('તમારું નામ', 'name', '', { req: 1 })}${field('યુઝરનેમ (અંગ્રેજીમાં)', 'username', '', { req: 1, ac: 'username' })}${field('પાસવર્ડ (ઓછામાં ઓછા 10 અક્ષર)', 'password', '', { req: 1, type: 'password', ac: 'new-password' })}<label class="check"><input type="checkbox" name="demo" value="1">100 કલ્પિત અધિકારીઓ સાથે ડેમો શરૂ કરો</label><button type="submit">પોર્ટલ શરૂ કરો</button></form>`);
@@ -63,19 +63,21 @@ async function route() {
   if (!$('#main')) shell();
   const active = { district: 'districts', officer: 'officers', position: 'positions', order: 'orders', 'order-edit': 'orders', template: 'templates' }[name] ?? name;
   $$('.side nav a').forEach((a) => (a.dataset.n === active ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  const my = ++seq, main = document.createElement('main'); main.id = 'main'; main.tabIndex = -1;
-  try { await (PAGES[name] ?? notFound)(main, arg, Object.fromEntries(new URLSearchParams(qs ?? ''))); } catch (e) { if (!S.user) return; main.innerHTML = html`<p class="err">${e.message}</p><a href="#/">ડેશબોર્ડ પર જાઓ</a>`; }
+  const my = ++seq, main = document.createElement('main'); main.id = 'main'; main.tabIndex = -1; $('#main').setAttribute('aria-busy', 'true');
+  try { await (PAGES[name] ?? notFound)(main, arg, Object.fromEntries(new URLSearchParams(qs ?? ''))); } catch (e) { if (!S.user) return; main.innerHTML = html`<h1>પાનું ખૂલ્યું નહીં</h1>${retryBox(e)} <a class="btn sec" href="#/">ડેશબોર્ડ પર જાઓ</a>`; $('[data-retry]', main).onclick = route; }
   if (my !== seq || !$('#main')) return;
   $('#main').replaceWith(main); document.title = `${tr($('h1', main)?.textContent ?? '')} · ${tr('કેડર પોર્ટલ')}`; window.scrollTo(0, 0); main.dispatchEvent(new Event('shown'));
 }
 const notFound = (m) => { m.innerHTML = html`<h1>પાનું મળ્યું નથી</h1><a href="#/">ડેશબોર્ડ પર જાઓ</a>`; };
 const go = (h) => { if (location.hash === h) route(); else location.hash = h; };
-async function start() { if (S.user.must_change) return passwordPage(true); const r = await api('/me'); S.user = r.user; S.today = r.today; await loadMeta(); $('#app').innerHTML = ''; await route(); }
+const retryBox = (e) => html`<p class="err" role="alert">${e.message}</p><button data-retry>ફરી પ્રયત્ન કરો</button>`;
 async function boot() {
-  const s = await api('/status'); S.demo = s.demo;
+  let s; try { s = await api('/boot'); } catch (e) { $('#app').innerHTML = html`<div class="boot">${retryBox(e)}</div>`; $('[data-retry]').onclick = boot; return; }
+  S.demo = s.demo; S.today = s.today; S.user = s.user;
   if (s.needs_setup) return setupPage();
-  try { S.user = (await api('/me')).user; } catch (e) { return e.must_change ? passwordPage(true) : loginPage(); }
-  await start();
+  if (!s.user) return loginPage();
+  if (s.user.must_change) return passwordPage(true);
+  S.meta = s.meta; setData(s.meta.en); $('#app').innerHTML = ''; await route();
 }
 window.addEventListener('hashchange', route);
 
@@ -178,12 +180,13 @@ function listPage(m, { base, q, title, sub, actions, filters, load, row, cols, n
   const f = $('form', m), out = $('.out', m);
   const run = async (pageNo = 1) => {
     const p = Object.fromEntries(Object.entries({ ...formData(f), page: pageNo > 1 ? pageNo : '' }).filter(([, v]) => v)), qs = new URLSearchParams(p), my = ++n;
-    history.replaceState(null, '', `#/${base}${[...qs].length ? `?${qs}` : ''}`); m.dataset.qs = qs;
+    history.replaceState(null, '', `#/${base}${[...qs].length ? `?${qs}` : ''}`); m.dataset.qs = qs; out.setAttribute('aria-busy', 'true');
     try {
       const r = await load(qs); m.rows = r.rows; if (my !== n) return;
       const pages = Math.ceil(r.total / 25);
       out.innerHTML = r.rows.length ? html`<p class="small soft">${r.total} મળ્યા</p><div class="tbl"><table class="cards"><thead><tr>${cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${r.rows.map(row)}</tbody></table></div>${pages > 1 && html`<div class="pager"><button class="sec" data-p="${pageNo - 1}" ${pageNo <= 1 ? html`disabled` : ''}>પાછળ</button><span>પાનું ${pageNo} / ${pages}</span><button class="sec" data-p="${pageNo + 1}" ${pageNo >= pages ? html`disabled` : ''}>આગળ</button></div>`}` : empty(none ?? 'આ શોધ પ્રમાણે કંઈ મળ્યું નથી. ફિલ્ટર બદલી જુઓ.');
-    } catch (e) { out.innerHTML = html`<p class="err">${e.message}</p>`; }
+    } catch (e) { if (my !== n) return; out.innerHTML = retryBox(e); $('[data-retry]', out).onclick = () => run(pageNo); }
+    out.removeAttribute('aria-busy');
   };
   f.onsubmit = (e) => { e.preventDefault(); run(); }; f.oninput = (e) => { clearTimeout(timer); timer = setTimeout(run, e.target.type === 'search' ? 300 : 0); };
   out.onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { run(+b.dataset.p); window.scrollTo(0, 0); } };

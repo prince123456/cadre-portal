@@ -1,6 +1,6 @@
 {
   "name": "cadre-portal",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "કેડર મેનેજમેન્ટ પોર્ટલ",
@@ -15,7 +15,9 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "cf:dev": "npm run build && wrangler dev",
     "cf:check": "npm run build && wrangler deploy --dry-run --outdir .wrangler/dry",
-    "cf:deploy": "npm run build && wrangler deploy"
+    "cf:deploy": "npm run build && wrangler deploy",
+    "smoke": "node scripts/smoke.js",
+    "cf:build": "npm run build && npm test"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
@@ -30,6 +32,7 @@
     "docx-preview": "^0.4.1",
     "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.63.0",
     "wrangler": "^4.177.0"
   }
 }

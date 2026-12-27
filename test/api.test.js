@@ -122,3 +122,8 @@ test('જૂના ડેટાબેઝનું અપગ્રેડ', async 
   db.run("INSERT INTO positions (code,designation,office,place,district,cadre,created_at) VALUES ('1','જૂનું પદ','કચેરી','ગામ','સુરત','વર્ગ','2026-01-01')"); assert.ok(db.get("SELECT 1 AS x FROM positions")); db.exec(MIGRATIONS[1]);
   assert.equal(db.get("SELECT COUNT(*) n FROM terms WHERE kind = 'district'").n, 34); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'type' AND gu = 'જૂનું પદ'")); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'cadre' AND gu = 'વર્ગ'"));
 });
+test('/boot: લોગિન વગર માત્ર સ્થિતિ, લોગિન પછી બધું એકસાથે', async () => {
+  const t = await setup(true), out = (await t.client()('/boot')).b; assert.deepEqual([out.needs_setup, out.demo, out.user, out.meta], [false, true, null, null]);
+  const b = (await t.vw('/boot')).b; assert.equal(b.user.role, 'viewer'); assert.equal(b.user.pw_hash, undefined); assert.equal(b.today, today); assert.deepEqual(b.meta, (await t.vw('/meta')).b);
+  const x = (await t.admin('/users', { username: 'new1', name: 'n', role: 'viewer' })).b, c = t.client(); await c('/login', { username: 'new1', password: x.password }); const f = (await c('/boot')).b; assert.equal(!!f.user.must_change, true); assert.equal(f.meta, null);
+});

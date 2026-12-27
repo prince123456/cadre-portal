@@ -13,6 +13,9 @@ body{margin:0;font:16px/1.6 "Noto Sans Gujarati",system-ui,sans-serif;color:var(
 h1{font-size:1.5rem;line-height:1.35;margin:0}h2{font-size:1.1rem;margin:0 0 .8rem;line-height:1.4}h3{font-size:1rem;margin:0}
 p{margin:0 0 .8rem}a{color:var(--brand)}small,.small{font-size:.875rem}.soft{color:var(--soft)}
 :focus-visible{outline:3px solid #f2b84b;outline-offset:2px;border-radius:4px}
+#bar{position:fixed;inset:0 0 auto;height:3px;z-index:100;overflow:hidden;visibility:hidden}#bar.on{visibility:visible}
+#bar:before{content:"";position:absolute;inset:0;background:#f2b84b;transform-origin:0 50%}#bar.on:before{animation:bar 8s cubic-bezier(.1,.7,.2,1) forwards}@keyframes bar{from{transform:scaleX(.08)}to{transform:scaleX(.95)}}
+main,.out{transition:opacity .12s}main[aria-busy],.out[aria-busy]{opacity:.5}
 .boot{padding:4rem;text-align:center;color:var(--soft)}
 /* shell */
 .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);min-height:100vh}

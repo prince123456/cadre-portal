@@ -77,7 +77,10 @@ Cloudflare પર હાલ એક બટનનો પૂરો બેકઅપ 
 
 ## Cloudflare
 
-પોર્ટલ https://digna.dworld.store પર ચાલે છે. `main` branch પર ફેરફાર મુકાય એટલે Cloudflare Workers Builds તેને આપમેળે સાઇટ પર મૂકે છે.
+પોર્ટલ https://digna.dworld.store પર ચાલે છે. `main` પર ફેરફાર મુકાય એટલે:
+
+- **GitHub Actions** (`.github/workflows/ci.yml`) build, બધા ટેસ્ટ, સાચા બ્રાઉઝરમાં ચકાસણી (`npm run smoke`) અને Cloudflare bundle તપાસે છે.
+- **Cloudflare Workers Builds** `npm run cf:build` ચલાવે છે. ટેસ્ટ પાસ થાય તો જ નવું સંસ્કરણ સાઇટ પર જાય છે; નહીં તો જૂનું ચાલુ રહે છે.
 
 નવા ખાતામાં મૂકવું હોય તો:
 

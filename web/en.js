@@ -626,5 +626,10 @@ CSV થી {} અધિકારી અને {} નવી જગ્યા ઉ�
 ફાઇલની અંદરનું XML વાંચી શકાતું નથી = The XML inside the file cannot be read
 {}ની = {}'s
 {}: {} → {} = {}: {} → {}
+સર્વરનો જવાબ મોડો આવે છે. ફરી પ્રયત્ન કરો. = The server is taking too long to reply. Try again.
+સર્વરનો જવાબ મળ્યો નહીં. ફરી કરતા પહેલાં તપાસો કે ફેરફાર સચવાયો છે કે નહીં. = No reply from the server. Before trying again, check whether the change was saved.
+પોર્ટલ અપડેટ થયું છે અથવા ઇન્ટરનેટ બંધ છે. પાનું ફરી ખોલો. = The portal was updated or you are offline. Reload the page.
+ફરી પ્રયત્ન કરો = Try again
+પાનું ખૂલ્યું નહીં = The page did not open
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));

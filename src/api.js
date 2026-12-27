@@ -55,7 +55,8 @@ export function createApi({ db, config, getIp }) {
 
   // ---------- જાહેર: સ્થિતિ, પ્રથમ સેટઅપ, લોગિન ----------
   const noUsers = () => !db.get('SELECT 1 FROM users LIMIT 1');
-  app.get('/status', (c) => c.json({ needs_setup: noUsers(), demo: !!db.get("SELECT 1 FROM settings WHERE key = 'demo'") }));
+  const isDemo = () => !!db.get("SELECT 1 FROM settings WHERE key = 'demo'");
+  app.get('/status', (c) => c.json({ needs_setup: noUsers(), demo: isDemo() }));
   app.post('/setup', async (c) => {
     const b = await body(c), ip = getIp(c);
     if (!noUsers()) throw new AppError(409, 'સેટઅપ થઈ ચૂક્યું છે');
@@ -95,6 +96,18 @@ export function createApi({ db, config, getIp }) {
     setCookie(c, COOKIE, token, { httpOnly: true, secure: config.secureCookies, sameSite: 'Strict', path: '/', maxAge: 9 * 3600 });
     log(u, ip, 'login', 'user', u.id, 'લોગિન');
     return c.json({ user: { id: u.id, username: u.username, name: u.name, role: u.role, must_change: u.must_change } });
+  });
+
+  const meta = () => {
+    const col = (t, f) => db.all(`SELECT DISTINCT ${f} AS v FROM ${t} WHERE ${f} <> '' ORDER BY ${f}`).map((r) => r.v);
+    return { designations: col('positions', 'designation'), offices: col('positions', 'office'), districts: col('positions', 'district'), places: col('positions', 'place'), cadres: [...new Set([...col('officers', 'cadre'), ...col('positions', 'cadre')])].sort(), fields: FIELDS,
+      types: db.all("SELECT gu, en, single FROM terms WHERE kind = 'type' AND active = 1 ORDER BY single DESC, gu"), district_list: db.all("SELECT gu, en, tile FROM terms WHERE kind = 'district' AND active = 1 ORDER BY gu").map((d) => d.gu),
+      en: Object.fromEntries([...db.all("SELECT name AS gu, name_en AS en FROM officers WHERE name_en <> '' ORDER BY id DESC"), ...db.all("SELECT gu, en FROM terms WHERE en <> ''")].map((r) => [r.gu, r.en])) };
+  };
+  // પોર્ટલ ખૂલતી વખતે જરૂરી બધું એક જ વિનંતીમાં, જેથી ધીમા નેટવર્ક પર રાહ ઓછી થાય
+  app.get('/boot', (c) => {
+    const needs_setup = noUsers(), u = needs_setup ? null : A.readSession(db, getCookie(c, COOKIE));
+    return c.json({ needs_setup, demo: isDemo(), user: u ?? null, today: todayIST(), meta: u && !u.must_change ? meta() : null });
   });
 
   // ---------- અહીંથી આગળ લોગિન ફરજિયાત ----------
@@ -148,12 +161,7 @@ export function createApi({ db, config, getIp }) {
       upcoming: db.all("SELECT id, number, subject, effective_date, apply_error FROM orders WHERE status = 'approved' AND mode = 'effective_date' ORDER BY effective_date LIMIT 10"),
     });
   });
-  app.get('/meta', (c) => {
-    const col = (t, f) => db.all(`SELECT DISTINCT ${f} AS v FROM ${t} WHERE ${f} <> '' ORDER BY ${f}`).map((r) => r.v);
-    return c.json({ designations: col('positions', 'designation'), offices: col('positions', 'office'), districts: col('positions', 'district'), places: col('positions', 'place'), cadres: [...new Set([...col('officers', 'cadre'), ...col('positions', 'cadre')])].sort(), fields: FIELDS,
-      types: db.all("SELECT gu, en, single FROM terms WHERE kind = 'type' AND active = 1 ORDER BY single DESC, gu"), district_list: db.all("SELECT gu, en, tile FROM terms WHERE kind = 'district' AND active = 1 ORDER BY gu").map((d) => d.gu),
-      en: Object.fromEntries([...db.all("SELECT name AS gu, name_en AS en FROM officers WHERE name_en <> '' ORDER BY id DESC"), ...db.all("SELECT gu, en FROM terms WHERE en <> ''")].map((r) => [r.gu, r.en])) });
-  });
+  app.get('/meta', (c) => c.json(meta()));
 
   // ---------- શોધ માટેનાં ફિલ્ટર ----------
   function filters(q, spec) {
