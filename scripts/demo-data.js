@@ -1,7 +1,8 @@
-import { nowIso, todayIST } from './util.js';
-import { renderOrder, getOrder, saveFile, syncFrom } from './orders.js';
-import { MIME } from './docs/upload.js';
-import { DISTRICTS, STANDARD as T } from './gujarat.js';
+// માત્ર સ્થાનિક ડેમો અને ટેસ્ટ માટે. પોર્ટલમાં (src/) આ ફાઇલ વપરાતી નથી.
+import { nowIso, todayIST } from '../src/util.js';
+import { renderOrder, getOrder, saveFile, syncFrom } from '../src/orders.js';
+import { MIME } from '../src/docs/upload.js';
+import { DISTRICTS, STANDARD as T } from '../src/gujarat.js';
 
 // જિલ્લાનાં નામ સાચાં છે; અધિકારીઓનાં નામ, જગ્યાઓની સંખ્યા અને ઓર્ડર કલ્પિત છે. ઇમેઇલ .invalid પર.
 const FIRST = [['આરવ', 'Aarav'], ['દિશા', 'Disha'], ['કેતન', 'Ketan'], ['મીરા', 'Meera'], ['નીલેશ', 'Nilesh'], ['પૂજા', 'Pooja'], ['રાકેશ', 'Rakesh'], ['સોનલ', 'Sonal'], ['તુષાર', 'Tushar'], ['વૈશાલી', 'Vaishali'], ['યશ', 'Yash'], ['હેતલ', 'Hetal'], ['જયેશ', 'Jayesh'], ['ક્રિના', 'Krina'], ['લલિત', 'Lalit'], ['અમી', 'Ami'], ['ભાવિન', 'Bhavin'], ['ચાર્મી', 'Charmi'], ['ધવલ', 'Dhaval'], ['ઈશાની', 'Ishani']];
@@ -12,7 +13,6 @@ const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOSt
 
 export function loadDemo(db, { operator, approver }) {
   const today = todayIST(), at = nowIso(), posts = [], offs = [];
-  db.run("INSERT INTO settings (key,value) VALUES ('demo','1')");
   const term = (kind, gu, en) => db.run('INSERT INTO terms (kind,gu,en) VALUES (?,?,?) ON CONFLICT (kind,gu) DO UPDATE SET en = excluded.en', kind, gu, en);
   term('cadre', ...CADRE);
   const post = (d, k, n, of) => {

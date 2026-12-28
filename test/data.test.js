@@ -1,0 +1,66 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { DatabaseSync } from 'node:sqlite'; import { readFileSync } from 'node:fs';
+import { unzipSync, strFromU8 } from 'fflate'; import { nodeDb } from '../src/db.js'; import { createApi } from '../src/api.js';
+import { setup, base, add, today } from './helper.js';
+test('પદના પ્રકાર અને યાદીઓ', async () => {
+  const t = await base(), P = (code, district, o = {}) => t.op('/positions', { code, designation: 'નિવાસી અધિક કલેક્ટર', office: 'ક', place: 'સ', district, ...o });
+  for (const c of [t.op, t.ap, t.vw]) { assert.equal((await c('/terms/type')).s, 403); assert.equal((await c('/terms/type', { gu: 'અ', en: 'A' })).s, 403); }
+  assert.equal((await P('s1', 'સુરત')).s, 201); assert.equal((await P('s2', 'સુરત')).s, 409, 'જિલ્લામાં બીજો અધિક કલેક્ટર નહીં'); assert.equal((await P('s3', 'તાપી')).s, 201);
+  const rows = (await t.admin('/terms/type')).b.rows, main = rows.find((r) => r.gu === 'નિવાસી અધિક કલેક્ટર'), pa = rows.find((r) => r.gu === 'પદA'); assert.equal(main.used, 2); assert.equal(main.vacant, 2);
+  assert.equal((await t.admin(`/terms/${main.id}`, undefined, 'DELETE')).s, 409); assert.equal((await t.admin(`/terms/${pa.id}`, { gu: 'નવું પદA', en: 'Post A' }, 'PUT')).s, 200);
+  assert.equal((await t.op(`/positions/${t.P.A}`)).b.designation, 'નવું પદA'); assert.equal((await t.op('/meta')).b.en['નવું પદA'], 'Post A'); assert.equal((await t.admin('/terms/type', { gu: 'નવું પદA', en: 'x' })).s, 409); assert.equal((await t.admin('/terms/type', { gu: 'ક', en: '' })).s, 400); assert.equal((await t.admin('/terms/users', { gu: 'ક', en: 'k' })).s, 400);
+  const n = (await t.admin('/terms/type', { gu: 'નવો પ્રકાર', en: 'New type' })).b.id; assert.ok((await t.op('/meta')).b.types.some((x) => x.en === 'New type')); assert.equal((await t.admin(`/terms/${n}`, undefined, 'DELETE')).s, 200);
+});
+test('જૂના ડેટાબેઝનું અપગ્રેડ', async () => {
+  const { MIGRATIONS } = await import('../src/schema.js'), raw = new DatabaseSync(':memory:'), db = nodeDb(raw); db.exec(MIGRATIONS[0]); raw.exec('PRAGMA user_version = 1');
+  db.run("INSERT INTO positions (code,designation,office,place,district,cadre,created_at) VALUES ('1','જૂનું પદ','કચેરી','ગામ','સુરત','વર્ગ','2026-01-01')"); assert.ok(db.get("SELECT 1 AS x FROM positions")); db.exec(MIGRATIONS[1]);
+  assert.equal(db.get("SELECT COUNT(*) n FROM terms WHERE kind = 'district'").n, 34); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'type' AND gu = 'જૂનું પદ'")); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'cadre' AND gu = 'વર્ગ'"));
+  db.exec(MIGRATIONS[2]); assert.equal(db.get('SELECT office FROM positions').office, 'કચેરી', 'જૂની માહિતી રહે'); assert.equal(db.get("SELECT single FROM terms WHERE kind = 'type' AND gu = 'અધિક કલેક્ટર'").single, 0); assert.ok(db.get("SELECT COUNT(*) n FROM terms WHERE kind = 'type' AND single = 1").n >= 3);
+});
+test('/boot: લોગિન વગર માત્ર સ્થિતિ, લોગિન પછી બધું એકસાથે', async () => {
+  const t = await setup(true), out = (await t.client()('/boot')).b; assert.deepEqual([out.needs_setup, out.backup_due, out.user, out.meta], [false, false, null, null]);
+  const b = (await t.vw('/boot')).b; assert.equal(b.user.role, 'viewer'); assert.equal(b.user.pw_hash, undefined); assert.equal(b.today, today); assert.deepEqual(b.meta, (await t.vw('/meta')).b);
+  const x = (await t.admin('/users', { username: 'new1', name: 'n', role: 'viewer' })).b, c = t.client(); await c('/login', { username: 'new1', password: x.password }); const f = (await c('/boot')).b; assert.equal(!!f.user.must_change, true); assert.equal(f.meta, null);
+});
+test('એકસાથે જગ્યાઓ, આપમેળે કોડ', async () => {
+  const t = await setup(), type = 'નિવાસી અધિક કલેક્ટર', items = [{ designation: type, office: 'કલેક્ટર કચેરી', count: 1 }];
+  assert.equal((await t.vw('/positions/bulk', { items })).s, 403); assert.equal((await t.admin('/positions/bulk', { items: [{ ...items[0], count: 0 }] })).s, 400); assert.equal((await t.admin('/positions/bulk', { district: 'ક્યાંય નહીં', items })).s, 400); assert.equal((await t.admin('/positions/bulk', { items: [{ ...items[0], count: 51 }] })).s, 400);
+  assert.deepEqual((await t.admin('/positions/bulk', { district: 'સુરત', items })).b, { added: 1, skipped: 0 }); assert.deepEqual((await t.admin('/positions/bulk', { items: [...items, { designation: 'નવું પદ', en: 'New type', office: 'નવી કચેરી', count: 2 }] })).b, { added: 101, skipped: 1 });
+  const { rows } = (await t.admin('/districts')).b, s = rows.find((d) => d.district === 'ખેડા'); assert.equal(rows.length, 34); assert.ok(rows.every((d) => d.total === 3)); assert.equal(s.posts[0].place, 'નડિયાદ'); assert.equal((await t.admin('/meta')).b.en['નવું પદ'], 'New type');
+  const f = (await t.admin('/officers', { name: 'ક', position_id: s.posts[0].id, start_date: today })).b.id; assert.equal((await t.admin(`/officers/${f}`)).b.code, 'O-001');
+  const p = (await t.admin('/positions', { designation: 'x', office: 'y', place: 'z', district: 'સુરત' })).b.id; assert.equal((await t.admin(`/positions/${p}`)).b.code, 'P-103');
+});
+test('રોજનો બેકઅપ, ખાલી કરવું અને પાછું ભરવું', async () => {
+  const PW = 'Shiyalo-2026-x', e = await setup(); assert.equal((await e.admin('/boot')).b.backup_due, false, 'ખાલી પોર્ટલનો બેકઅપ ન લેવાય');
+  const t = await setup(true); assert.equal((await t.admin('/boot')).b.backup_due, true); for (const c of [t.op, t.ap, t.vw]) { assert.equal((await c('/boot')).b.backup_due, false); assert.equal((await c('/backup.zip')).s, 403); assert.equal((await c('/data/clear', { password: PW })).s, 403); }
+  assert.notEqual((await t.admin('/data/clear', { password: PW })).s, 200, 'બેકઅપ વગર ન ભૂંસાય');
+  const zip = new Uint8Array((await t.admin('/backup.zip')).b); await t.admin('/backup/done', {}); assert.equal((await t.admin('/boot')).b.backup_due, false, 'દિવસમાં એક જ વાર');
+  const z = unzipSync(zip), data = JSON.parse(strFromU8(z['restore/data.json'])); assert.ok(z['cadre-data.xlsx'] && z['README.txt']); assert.ok(!/pw_hash|scrypt|pbkdf2/i.test(strFromU8(z['restore/data.json'])));
+  const T = ['officers', 'positions', 'postings', 'orders', 'order_items', 'files', 'templates', 'charges'], snap = (d) => Object.fromEntries(T.map((k) => [k, d.all(`SELECT * FROM ${k} ORDER BY id`)])), before = snap(t.db);
+  assert.equal((await t.admin('/restore', { password: PW, data })).s, 409, 'માહિતી ઉપર ન ભરાય'); assert.equal((await t.admin('/data/clear', { password: 'wrong' })).s, 400);
+  assert.equal((await t.admin('/data/clear', { password: PW })).s, 200); const d = (await t.admin('/dashboard')).b; assert.deepEqual([d.officers, d.positions], [0, 0]); assert.equal((await t.admin('/districts')).b.rows.length, 34);
+  // એ જ બેકઅપ તદ્દન નવા પોર્ટલમાં પણ ભરાય
+  for (const n of [t, e]) { const r = await n.admin('/restore', { password: PW, data }); assert.equal(r.s, 200, r.b.error); for (const f of r.b.files) { assert.equal((await n.admin(`/restore/files/${f.id}`, z[`restore/files/${f.id}`], 'POST')).s, 200); } assert.deepEqual(snap(n.db), before); assert.equal((await n.admin('/boot')).b.user.username, 'boss'); }
+});
+test('વધારાનો હવાલો', async () => {
+  const t = await base(); assert.equal((await t.vw(`/positions/${t.P.C}/charge`, { holder: 'x' })).s, 403); assert.equal((await t.op(`/positions/${t.P.A}/charge`, { officer_id: t.F.y })).s, 409, 'ભરાયેલી જગ્યાનો હવાલો નહીં');
+  assert.equal((await t.op(`/positions/${t.P.C}/charge`, { officer_id: t.F.x, order_ref: 'હ/1', start_date: add(-40) })).s, 200); assert.equal((await t.op(`/positions/${t.P.C}`)).b.charge.name, 'અધિકારીx'); assert.equal((await t.op(`/officers/${t.F.x}`)).b.charges.length, 1);
+  assert.equal((await t.op(`/positions/${t.P.C}/charge`, { holder: 'બહારના અધિકારી' })).s, 200); assert.equal((await t.op(`/positions/${t.P.C}`)).b.charge.name, 'બહારના અધિકારી'); assert.equal(t.db.get('SELECT COUNT(*) n FROM charges WHERE end_date IS NULL').n, 1);
+  await t.admin('/moves', { officer_id: t.F.z, to_position_id: t.P.C, date: today, reason: 'ક' }); assert.equal(t.db.get('SELECT COUNT(*) n FROM charges WHERE end_date IS NULL').n, 0, 'જગ્યા ભરાય એટલે હવાલો પૂરો');
+});
+test('રિપોર્ટ: દરેક ફીલ્ડ, ભરેલું અને ખાલી', async () => {
+  const t = await setup(true); assert.equal((await t.vw('/reports/officers')).s, 403);
+  for (const s of ['officers', 'positions', 'charges', 'history']) {
+    const f = (await t.op(`/reports/${s}`)).b, run = async (x) => { const r = await t.op('/reports', { source: s, ...x }); assert.equal(r.s, 200, `${s} ${JSON.stringify(x)} ${r.b.error}`); return r.b; };
+    for (const { key, filled } of f.fields) { assert.equal((await run({ columns: [key], filters: [{ field: key, op: 'filled' }] })).total, filled, key); assert.equal((await run({ columns: [key], filters: [{ field: key, op: 'blank' }] })).total, f.total - filled, key); assert.equal((await run({ columns: [key], group: key })).rows.reduce((n, r) => n + r.at(-1), 0), f.total, key); }
+  }
+  const q = (filters) => t.op('/reports', { source: 'positions', columns: ['district', 'state'], filters }); assert.equal((await q([{ field: 'state', op: 'eq', value: ['ખાલી'] }])).b.total, 4); assert.equal((await q([{ field: 'district', op: 'eq', value: ['સુરત', 'ખેડા'] }])).b.rows.every((r) => ['સુરત', 'ખેડા'].includes(r[0])), true);
+  assert.equal((await t.op('/reports', { source: 'positions', columns: ["code'; DROP TABLE officers--"] })).s, 400); assert.equal((await t.op('/reports', { source: 'matrix', columns: [] })).b.rows.length >= 34, true);
+  const x = unzipSync(new Uint8Array((await t.op('/reports/export', { source: 'officers', columns: ['name', 'dob'], format: 'xlsx', lang: 'en' })).b)); assert.match(strFromU8(x['xl/worksheets/sheet1.xml']), /Date of birth/i);
+});
+test('આયાત: ખાલી જગ્યા, હવાલો, મંજૂર સંખ્યા; કાઢવાના નિયમ', async () => {
+  const t = await setup(), H = 'name,cadre,dob,designation,office,place,district,start_date,vacancy_reason,charge,charge_order\n';
+  const r = await t.op('/import', { csv: `${H}Sample One,GAS (Senior Scale),01/02/1980,Director (DRDA),Office,Himatnagar,Sabarkantha,01/04/2024,,,\n,,,Resident Additional Collector,Office,Palanpur,Banaskantha,,Retired,Sample One,X/1\nSample Two,,03/02/1980,,,,,,,,`, cadres: [{ name: 'GAS (Senior Scale)', sanctioned: 5 }] });
+  assert.deepEqual([r.b.saved, r.b.count, r.b.new_positions, r.b.charges], [true, 2, 2, 1], JSON.stringify(r.b.errors)); const ps = (await t.op('/positions')).b.rows; assert.deepEqual(ps.map((p) => p.district).sort(), ['બનાસકાંઠા', 'સાબરકાંઠા'].sort()); assert.equal(ps.find((p) => !p.officer_id).charge.name, 'Sample One');
+  assert.deepEqual((await t.admin('/dashboard')).b.scales.map((x) => [x.sanctioned, x.filled]), [[5, 1]]); assert.equal((await t.op('/import', { csv: `${H}Sample One,,01/02/1980,,,,,,,,` })).b.saved, false, 'એ જ અધિકારી બીજી વાર નહીં');
+  const o = (await t.op('/officers')).b.rows, one = o.find((x) => x.name === 'Sample One').id, two = o.find((x) => x.name === 'Sample Two').id; assert.equal((await t.op(`/officers/${two}`, undefined, 'DELETE')).s, 403); assert.equal((await t.admin(`/officers/${two}`, undefined, 'DELETE')).s, 200); assert.equal((await t.admin(`/officers/${one}`)).s, 200);
+});

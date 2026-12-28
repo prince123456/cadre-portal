@@ -5,6 +5,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { nodeDb } from '../src/db.js';
+import { loadDemo } from './demo-data.js';
 const dir = mkdtempSync(join(tmpdir(), 'cadre-')), PORT = process.env.PORT ?? '3190', BASE = `http://127.0.0.1:${PORT}`, PW = `Smoke-${Math.random().toString(36).slice(2)}-9x`;
 const srv = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/node.js'], { env: { ...process.env, PORT, DB_FILE: join(dir, 'a.db'), SETUP_TOKEN: 'smoke' }, stdio: ['ignore', 'ignore', 'inherit'] });
 let browser;
@@ -18,11 +21,13 @@ try {
   await page.goto(BASE); for (const [k, v] of Object.entries({ token: 'smoke', name: 'Smoke', username: 'boss', password: PW })) await page.fill(`[name=${k}]`, v);
   await page.click('[type=submit]'); await page.waitForSelector('[name=token]', { state: 'detached' });
   await page.fill('[name=username]', 'boss'); await page.fill('[name=password]', PW); await page.click('[type=submit]'); await page.waitForSelector('.start');
-  await page.click('[data-demo]'); await page.click('dialog [type=submit]'); await page.waitForSelector('.demo'); // ખાલી પોર્ટલમાં કલ્પિત માહિતી
+  { const raw = new DatabaseSync(join(dir, 'a.db')), db = nodeDb(raw), { id } = db.get('SELECT id FROM users'); loadDemo(db, { operator: id, approver: id }); raw.close(); } // ચકાસણી માટે કલ્પિત માહિતી
+  let zip; { const d = page.waitForEvent('download'); await page.reload(); const f = await d; assert.match(f.suggestedFilename(), /^cadre-backup-.*\.zip$/); zip = join(dir, 'b.zip'); await f.saveAs(zip); await page.waitForSelector('.kpis'); await page.waitForFunction(async () => !(await (await fetch('/api/boot', { headers: { 'x-requested-with': 'cadre' } })).json()).backup_due); } // દિવસનું પહેલું લોગિન: બેકઅપ આપમેળે
+  let again = 0; const count = () => { again++; }; page.on('download', count);
   boots.length = 0; await page.reload(); await page.waitForSelector('.kpis'); assert.equal(boots.length, 1, 'boot વિનંતી એક જ હોવી જોઈએ');
   const open = async (h) => { await page.evaluate((x) => { document.querySelector('#main').dataset.old = 1; location.hash = `#/${x}`; }, h); await page.waitForSelector('#main:not([data-old]) h1'); };
   for (const lang of ['gu', 'en']) {
-    for (const h of ['districts', 'officers', 'officer/1', 'positions', 'position/1', 'vacancies', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
+    for (const h of ['districts', 'officers', 'officer/1', 'positions', 'position/1', 'vacancies', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', 'manage/cadre', 'manage/backup', 'reports', 'reports/positions', 'reports/charges', 'reports/history', 'reports/matrix', 'reports/officers?r=5', 'reports/lists', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
     await page.click('.side [data-lang]'); await page.waitForSelector('.kpis');
   }
   // સાઇડ મેનુની દરેક લિંક સાચા ક્લિકથી, મોટી સ્ક્રીન અને મોબાઇલ બંને પર
@@ -43,9 +48,13 @@ try {
   await page.unroute('**/api/orders*'); await page.click('[data-retry]'); await page.waitForSelector('#main table'); await page.waitForSelector('#bar:not(.on)', { state: 'attached' });
   // એક વાર નિષ્ફળ જાય તો આપમેળે ફરી
   await open(''); let n = 0; await page.route('**/api/dashboard', (r) => (n++ ? r.continue() : r.fulfill({ status: 503, body: 'x' }))); await page.reload(); await page.waitForSelector('.kpis'); assert.equal(n, 2); await page.unroute('**/api/dashboard');
-  // કલ્પિત માહિતી કાઢો, પછી ખાલી પોર્ટલ પર એડમિનનું આખું કામ: જગ્યાઓ, નવા અધિકારી, અદલાબદલી
+  // રિપોર્ટ: એક ક્લિકથી ખાલી ફીલ્ડવાળી યાદી, અને Excel
+  assert.equal(again, 0, 'દિવસમાં બેકઅપ એક જ વાર'); page.off('download', count);
+  await open('reports'); const total = await page.locator('.out > p').first().innerText(); await page.click('.rf[data-k=email] [data-q=blank]'); await page.waitForFunction((x) => document.querySelector('.out > p, .out .empty').innerText !== x, total); { const d = page.waitForEvent('download'); await page.click('[data-x=xlsx]'); assert.match((await d).suggestedFilename(), /\.xlsx$/); }
+  // બધું કાઢો, બેકઅપમાંથી પાછું ભરો, ફરી કાઢો, પછી ખાલી પોર્ટલ પર એડમિનનું આખું કામ: જગ્યાઓ, નવા અધિકારી, અદલાબદલી
   const ok = async () => { await page.click('dialog [type=submit]'); await page.waitForSelector('dialog', { state: 'detached' }); };
-  await open('manage'); await page.click('[data-undemo]'); await page.fill('dialog [name=password]', PW); await ok(); await page.waitForSelector('.start [data-demo]');
+  const wipe = async () => { await open('manage/backup'); await page.click('[data-wipe]'); await page.fill('dialog [name=password]', PW); await ok(); await page.waitForSelector('[data-wipe][disabled]'); };
+  await wipe(); await page.click('[data-rs]'); await page.setInputFiles('dialog [type=file]', zip); await page.fill('dialog [name=password]', PW); await ok(); await page.waitForSelector('[data-rs][disabled]'); await open(''); assert.match(await page.locator('.kpis a').first().innerText(), /^100/); await wipe();
   await open(`district/${encodeURIComponent('ખેડા')}`); await page.click('.empty [data-bulk]'); await page.fill('dialog tr[data-i="1"] [data-f=count]', '1'); await page.fill('dialog tr[data-i="0"] [data-f=count]', '1'); await ok(); await page.waitForSelector('.person.is-v');
   assert.equal(await page.locator('.person.is-v').count(), 2);
   for (const n of ['પહેલા અધિકારી', 'બીજા અધિકારી']) { await page.click('.person.is-v [data-chg]'); if (n[0] === 'બ') await page.click('dialog [data-new-off]'); await page.fill('dialog [name=name]', n); await ok(); await page.waitForSelector(`.person:has-text("${n}")`); }

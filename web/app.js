@@ -1,10 +1,10 @@
 import { reportUI } from './reports.js';
-import { html, $, $$, fmt, fmtAt, place, api, save, toast, formData, errBox, modal, combo, showDoc, printDoc, pdfText, setAuthHandler, quick, setFreshHandler } from './lib.js';
+import { html, $, $$, part, fmt, fmtAt, place, api, save, toast, formData, errBox, modal, combo, showDoc, printDoc, pdfText, setAuthHandler, quick, setFreshHandler } from './lib.js';
 import { tr, lang, setLang, setData } from './i18n.js';
 import { moveView, tileMap, districtBody } from './views.js';
-import { DISTRICTS, STANDARD } from '../src/gujarat.js';
+import { DISTRICTS, STANDARD, MAIN_TYPE, POST_TYPES } from '../src/gujarat.js';
 
-const S = { user: null, today: '', demo: false, meta: null };
+const S = { user: null, today: '', meta: null };
 const ROLE = { admin: 'એડમિન', operator: 'ઓપરેટર', approver: 'મંજૂરકર્તા', viewer: 'દર્શક' };
 const OSTAT = { draft: ['ડ્રાફ્ટ', ''], submitted: ['ચકાસણી બાકી', 'info'], returned: ['સુધારા માટે પાછો', 'bad'], approved: ['મંજૂર, અમલ બાકી', 'info'], completed: ['અમલ થયો', 'ok'], cancelled: ['રદ', 'bad'] };
 const FSTAT = { active: 'સેવામાં સક્રિય', deputation: 'પ્રતિનિયુક્તિ પર', retired: 'નિવૃત્ત', left: 'સેવા સમાપ્ત' };
@@ -38,26 +38,25 @@ function passwordPage(first) {
   bindAuth(async (d) => { if (d.password !== d.again) throw new Error('બંને નવા પાસવર્ડ સરખા નથી'); await api('/password', d); toast('પાસવર્ડ બદલાયો'); location.hash = '#/'; await boot(); });
 }
 function setupPage() {
-  authPage(html`<h1>પ્રથમ સેટઅપ</h1><p class="soft">પહેલું એડમિન ખાતું બનાવો. ટોકન સર્વરની ગોઠવણીમાંથી મળશે.</p><form><div class="err" role="alert"></div>${field('સેટઅપ ટોકન', 'token', '', { req: 1, type: 'password' })}${field('તમારું નામ', 'name', '', { req: 1 })}${field('યુઝરનેમ (અંગ્રેજીમાં)', 'username', '', { req: 1, ac: 'username' })}${field('પાસવર્ડ (ઓછામાં ઓછા 10 અક્ષર)', 'password', '', { req: 1, type: 'password', ac: 'new-password' })}<label class="check"><input type="checkbox" name="demo" value="1">100 કલ્પિત અધિકારીઓ સાથે ડેમો શરૂ કરો</label><button type="submit">પોર્ટલ શરૂ કરો</button></form>`);
+  authPage(html`<h1>પ્રથમ સેટઅપ</h1><p class="soft">પહેલું એડમિન ખાતું બનાવો. ટોકન સર્વરની ગોઠવણીમાંથી મળશે.</p><form><div class="err" role="alert"></div>${field('સેટઅપ ટોકન', 'token', '', { req: 1, type: 'password' })}${field('તમારું નામ', 'name', '', { req: 1 })}${field('યુઝરનેમ (અંગ્રેજીમાં)', 'username', '', { req: 1, ac: 'username' })}${field('પાસવર્ડ (ઓછામાં ઓછા 10 અક્ષર)', 'password', '', { req: 1, type: 'password', ac: 'new-password' })}<button type="submit">પોર્ટલ શરૂ કરો</button></form>`);
   bindAuth(async (d) => {
-    const r = await api('/setup', { ...d, demo: !!d.demo });
-    if (r.demo_users.length) await modal({ title: 'ડેમો યુઝર', body: html`<p>આ પાસવર્ડ ફરી નહીં દેખાય. નોંધી લો.</p><table><thead><tr><th>ભૂમિકા<th>યુઝરનેમ<th>પાસવર્ડ</thead><tbody>${r.demo_users.map((u) => html`<tr><td>${ROLE[u.role]}<td>${u.username}<td class="mono">${u.password}</tr>`)}</tbody></table>` });
+    await api('/setup', d);
     await boot();
   });
 }
 setAuthHandler((e) => (e.must_change ? passwordPage(true) : S.user && loginPage('સમય પૂરો થયો હોવાથી ફરી લોગિન કરો.')));
 
 /* ---------- માળખું ---------- */
-const NAV = [['', 'ડેશબોર્ડ'], ['reports','અહેવાલો'], ['districts', 'જિલ્લાવાર'], ['officers', 'અધિકારીઓ'], ['positions', 'જગ્યાઓ'], ['vacancies', 'વેકન્સી'], ['orders', 'ટ્રાન્સફર ઓર્ડર'], ['history', 'બદલીનો ઇતિહાસ'], null, ['manage', 'સંચાલન', isAdmin], ['templates', 'ઓર્ડર ફોર્મેટ', () => S.user.role !== 'viewer'], ['users', 'યુઝર', isAdmin], ['audit', 'ઓડિટ લોગ', isAdmin]];
+const NAV = [['', 'ડેશબોર્ડ'], ['reports', 'રિપોર્ટ'], ['districts', 'જિલ્લાવાર'], ['officers', 'અધિકારીઓ'], ['positions', 'જગ્યાઓ'], ['vacancies', 'વેકન્સી'], ['orders', 'ટ્રાન્સફર ઓર્ડર'], ['history', 'બદલીનો ઇતિહાસ'], null, ['manage', 'સંચાલન', isAdmin], ['templates', 'ઓર્ડર ફોર્મેટ', () => S.user.role !== 'viewer'], ['users', 'યુઝર', isAdmin], ['audit', 'ઓડિટ લોગ', isAdmin]];
 function shell() {
-  $('#app').innerHTML = html`<div class="shell"><div class="shade"></div><aside class="side"><div class="logo"><img src="/icon.svg" alt="">કેડર પોર્ટલ</div><nav aria-label="મુખ્ય">${NAV.map((n) => (!n ? (S.user.role !== 'viewer' && html`<hr>`) : (!n[2] || n[2]()) && html`<a href="#/${n[0]}" data-n="${n[0]}">${n[0]==='reports' && lang==='en'?'Reports':n[1]}</a>`))}</nav><div class="who"><b>${S.user.name}</b><br>${ROLE[S.user.role]}<br>${langBtn()}<br><button class="link" data-pw>પાસવર્ડ બદલો</button><button class="link" data-out>લોગઆઉટ</button></div></aside>
-  <div><div class="top"><button data-menu aria-label="મેનુ ખોલો">☰</button><span style="flex:1">કેડર પોર્ટલ</span>${langBtn()}</div>${S.demo && html`<div class="demo">ડેમો: અધિકારીઓનાં નામ, જગ્યાઓ અને ઓર્ડર કલ્પિત છે</div>`}<main id="main" tabindex="-1"></main></div></div>`;
+  $('#app').innerHTML = html`<div class="shell"><div class="shade"></div><aside class="side"><div class="logo"><img src="/icon.svg" alt="">કેડર પોર્ટલ</div><nav aria-label="મુખ્ય">${NAV.map((n) => (!n ? (S.user.role !== 'viewer' && html`<hr>`) : (!n[2] || n[2]()) && html`<a href="#/${n[0]}" data-n="${n[0]}">${n[1]}</a>`))}</nav><div class="who"><b>${S.user.name}</b><br>${ROLE[S.user.role]}<br>${langBtn()}<br><button class="link" data-pw>પાસવર્ડ બદલો</button><button class="link" data-out>લોગઆઉટ</button></div></aside>
+  <div><div class="top"><button data-menu aria-label="મેનુ ખોલો">☰</button><span style="flex:1">કેડર પોર્ટલ</span>${langBtn()}</div><main id="main" tabindex="-1"></main></div></div>`;
   // કંઈ પરત ન કરવું: onclick માંથી false પરત થાય તો બ્રાઉઝર લિંક ખોલતું નથી
   const nav = (o) => { document.body.classList.toggle('nav-open', o); };
   $('[data-menu]').onclick = () => nav(true); $('.shade').onclick = () => nav(false); $('.side nav').onclick = () => nav(false);
   $('[data-pw]').onclick = () => { location.hash = '#/password'; }; $('[data-out]').onclick = async () => { await tryDo(() => api('/logout', {})); loginPage(); };
 }
-const PAGES = { reports, '': dashboard, districts, district, manage, officers, officer, positions, position, vacancies, orders, order, 'order-edit': orderEdit, history: historyPage, templates, template, users, audit };
+const PAGES = { '': dashboard, districts, district, manage, officers, officer, positions, position, vacancies, orders, order, 'order-edit': orderEdit, history: historyPage, reports: (m, src, q) => (canExport() && src !== 'lists' ? reportPage(m, src, q) : reports(m)), templates, template, users, audit };
 let seq = 0;
 async function route(quiet = false) {
   if (!S.user) return; quiet = quiet === true;
@@ -76,12 +75,46 @@ const go = (h) => { if (location.hash === h) route(); else location.hash = h; };
 const retryBox = (e) => html`<p class="err" role="alert">${e.message}</p><button data-retry>ફરી પ્રયત્ન કરો</button>`;
 async function boot() {
   let s; try { s = await api('/boot'); } catch (e) { $('#app').innerHTML = html`<div class="boot">${retryBox(e)}</div>`; $('[data-retry]').onclick = boot; return; }
-  S.demo = s.demo; S.today = s.today; S.user = s.user;
+  S.today = s.today; S.user = s.user;
   if (s.needs_setup) return setupPage();
   if (!s.user) return loginPage();
   if (s.user.must_change) return passwordPage(true);
   S.meta = s.meta; setData(s.meta.en); $('#app').innerHTML = ''; await route();
+  if (s.backup_due) dailyBackup();
 }
+/* ---------- બેકઅપ ---------- */
+async function backupNow() { await save('/backup.zip'); await api('/backup/done', {}); }
+let backing = false;
+// દિવસના પહેલા એડમિન લોગિન પર પૂરો બેકઅપ આપમેળે ઊતરે. નિષ્ફળ જાય તો બટન સાથે જણાવે.
+async function dailyBackup() {
+  if (backing) return; backing = true;
+  try { await backupNow(); toast('આજનો બેકઅપ ડાઉનલોડ થયો. ફાઇલ સુરક્ષિત જગ્યાએ રાખો.'); $('.nobackup')?.remove(); }
+  catch (e) {
+    if (S.user && $('.top') && !$('.nobackup')) { const d = document.createElement('div'); d.className = 'nobackup'; d.innerHTML = html`<span>આજનો બેકઅપ ડાઉનલોડ થયો નથી.</span> <button type="button" class="link">ફરી પ્રયત્ન કરો</button>`; $('.top').after(d); $('button', d).onclick = dailyBackup; } else if (S.user) toast(e.message, true);
+  } finally { backing = false; }
+}
+async function backupTab(m, pre, sub) {
+  const b = await api('/backup'), left = b.missing_files.length;
+  m.innerHTML = html`${head('સંચાલન', sub)}${pre}
+  <section class="card"><h2>રોજનો બેકઅપ</h2><p>દરરોજ એડમિન પહેલી વાર પોર્ટલ ખોલે ત્યારે પૂરી માહિતીની ZIP ફાઇલ આપમેળે ડાઉનલોડ થાય છે. તેમાં Excel ફાઇલ છે, અને પોર્ટલ ફરી ઊભું કરવા માટેની બધી માહિતી પણ છે.</p><p class="soft">${b.last ? `છેલ્લો બેકઅપ: ${fmtAt(b.last)}` : 'હજી એક પણ બેકઅપ લેવાયો નથી.'}</p><button type="button" data-bk>હમણાં બેકઅપ ડાઉનલોડ કરો</button><p class="small soft" style="margin:.8rem 0 0">આ ફાઇલમાં અંગત માહિતી છે. બીજા કોઈને ન મોકલો.</p></section>
+  <section class="card"><h2>બેકઅપમાંથી પાછું ભરો</h2>${left ? html`<p class="warn">${left} ફાઇલ ભરવાની બાકી છે. એ જ ZIP ફાઇલ ફરી પસંદ કરો.</p>` : ''}<p>${b.empty || left ? 'ZIP ફાઇલ ખોલ્યા વગર પસંદ કરો. હાલની યાદીઓ અને ઓર્ડર ફોર્મેટની જગ્યાએ બેકઅપની માહિતી આવશે.' : 'પોર્ટલમાં માહિતી હોય ત્યારે આ બંધ રહે છે, જેથી ભૂલથી કંઈ ન બદલાય.'}</p><button type="button" class="sec" data-rs ${b.empty || left ? '' : html`disabled`}>બેકઅપ ફાઇલ પસંદ કરો</button></section>
+  <section class="card"><h2>બધી માહિતી કાઢો</h2><p>અજમાવવા ભરેલી માહિતી કાઢીને સાચી માહિતીથી શરૂ કરવા માટે. એક-બે ખોટી નોંધ હોય તો અધિકારી અથવા જગ્યાની યાદીમાં “કાઢો” વાપરો.</p><button type="button" class="danger" data-wipe ${b.empty ? html`disabled` : ''}>બધી માહિતી કાઢો</button>${b.empty ? html`<p class="small soft" style="margin:.8rem 0 0">પોર્ટલ ખાલી છે. કાઢવા જેવું કંઈ નથી.</p>` : ''}</section>`;
+  $('[data-bk]', m).onclick = async (e) => { e.target.disabled = true; await tryDo(async () => { await backupNow(); toast('બેકઅપ ડાઉનલોડ થયો'); route(); }); e.target.disabled = false; };
+  $('[data-wipe]', m).onclick = async () => {
+    if (await modal({ title: 'બધી માહિતી કાઢવી છે?', ok: 'બેકઅપ લઈને બધું કાઢો', danger: 1, body: html`<p><b>બધા અધિકારીઓ, જગ્યાઓ, બદલી અને ઓર્ડર નીકળી જશે.</b> પહેલાં પૂરો બેકઅપ આપમેળે ડાઉનલોડ થશે. યુઝર, પદના પ્રકાર, જિલ્લા, ઓર્ડર ફોર્મેટ અને ઓડિટ લોગ રહેશે.</p>${field('ખાતરી માટે તમારો પાસવર્ડ', 'password', '', { req: 1, type: 'password', ac: 'current-password' })}`, onSave: async (d) => { await backupNow(); return api('/data/clear', d); } })) { toast('પોર્ટલ હવે ખાલી છે'); await boot(); }
+  };
+  $('[data-rs]', m).onclick = async () => {
+    const r = await modal({ title: 'બેકઅપમાંથી પાછું ભરો', ok: 'માહિતી પાછી ભરો', body: html`<label>બેકઅપની ZIP ફાઇલ<input type="file" name="file" accept=".zip,application/zip" required></label>${left ? '' : field('ખાતરી માટે તમારો પાસવર્ડ', 'password', '', { req: 1, type: 'password', ac: 'current-password' })}<p class="small soft">બેકઅપમાં પાસવર્ડ હોતા નથી. બીજા યુઝરને “યુઝર” પાના પરથી નવો પાસવર્ડ આપવો પડશે.</p>`, onSave: async (d) => {
+      const { unzipSync, strFromU8 } = await part(import('fflate')); let z; try { z = unzipSync(new Uint8Array(await d.file.arrayBuffer())); } catch { throw new Error('ZIP ફાઇલ ખૂલી નહીં'); }
+      if (!z['restore/data.json']) throw new Error('આ કેડર પોર્ટલની બેકઅપ ફાઇલ નથી');
+      const x = left ? { files: b.missing_files } : await api('/restore', { password: d.password, data: JSON.parse(strFromU8(z['restore/data.json'])) });
+      for (const f of x.files) { const bytes = z[`restore/files/${f.id}`]; if (!bytes) throw new Error(`બેકઅપમાં આ ફાઇલ નથી: ${f.name}`); await api(`/restore/files/${f.id}`, new Blob([bytes])); }
+      return x;
+    } });
+    if (r) toast('બેકઅપની માહિતી પાછી ભરાઈ'); await boot();
+  };
+}
+
 window.addEventListener('hashchange', () => route());
 // પાછળથી આવેલી તાજી માહિતી: માત્ર જોવાનાં પાનાં પર, કંઈ ખુલ્લું કે લખાતું ન હોય ત્યારે
 setFreshHandler(() => { const n = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]; if (['', 'districts', 'district'].includes(n) && !$('dialog[open]') && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) route(true); });
@@ -106,9 +139,11 @@ async function dashboard(m, _, q) {
   <section class="card"><div class="head" style="margin-bottom:.8rem"><div><h2 style="margin:0">જિલ્લાવાર સ્થિતિ</h2></div><a href="#/districts">અધિકારીઓનાં નામ સાથે જુઓ</a></div>${tileMap(ds)}</section>
   <div class="cols"><div>
     <section class="card"><h2>તાજેતરની બદલી</h2>${d.recent.length ? html`<ul class="list">${d.recent.map((r) => html`<li><div><a class="main" href="#/officer/${r.officer_id}"><b>${r.name}</b></a><div class="small soft">${r.from_designation ? `${r.from_designation}, ${r.from_place}` : 'રાહમાં'} → <span style="color:var(--ink)">${r.to_designation ? `${r.to_designation}, ${r.to_place}` : 'રાહમાં'}</span></div>${r.swap_with && html`<div class="small"><span class="tag swap">⇄ અદલાબદલી</span> <span>${r.swap_with}</span></div>`}</div><span class="small">${r.joined_on || r.relieved_on && !r.to_designation ? fmt(r.joined_on ?? r.relieved_on) : html`<span class="tag info">અમલ બાકી</span>`}</span></li>`)}</ul><p style="margin:.8rem 0 0"><a href="#/history">આખો ઇતિહાસ જુઓ</a></p>` : empty('હજી કોઈ બદલી થઈ નથી')}</section>
-    <section class="card"><h2>પદ પ્રમાણે</h2>${d.designations.length ? bars(d.designations, 'designation') : ''}</section>
+    <section class="card"><h2>પદ પ્રમાણે</h2>${d.designations.length ? bars(d.designations.slice(0, 12), 'designation') : ''}${d.designations.length > 12 ? html`<details><summary>બાકીનાં ${d.designations.length - 12} પદ</summary>${bars(d.designations.slice(12), 'designation')}</details>` : ''}</section>
   </div><div>
     <section class="card"><h2>બાકી કામ</h2>${tasks.length ? html`<ul class="list">${tasks.map((t) => html`<li><div><a href="${t[0]}"><b>${t[1]}</b></a><div class="small ${t[3] ? '' : 'soft'}">${t[2]}</div></div></li>`)}</ul>` : html`<p class="soft" style="margin:0">કોઈ કામ બાકી નથી.</p>`}</section>
+    ${d.scales.length ? html`<section class="card"><h2>સંવર્ગની સ્થિતિ</h2><table class="mini"><thead><tr><th>સંવર્ગ<th>મંજૂર<th>ભરાયેલી<th>ખાલી</thead><tbody>${d.scales.map((x) => html`<tr><td><a href="#/officers?cadre=${encodeURIComponent(x.cadre)}">${x.cadre}</a></td><td>${x.sanctioned}</td><td>${x.filled}</td><td>${x.sanctioned - x.filled}</td></tr>`)}<tr><td><b>કુલ</b></td>${['sanctioned', 'filled'].map((k) => html`<td><b>${d.scales.reduce((n, x) => n + x[k], 0)}</b></td>`)}<td><b>${d.scales.reduce((n, x) => n + x.sanctioned - x.filled, 0)}</b></td></tr></tbody></table></section>` : ''}
+    ${d.retiring.length ? html`<section class="card"><h2>છ મહિનામાં નિવૃત્તિ</h2><ul class="list">${d.retiring.map((x) => html`<li><div><a href="#/officer/${x.id}"><b>${x.name}</b></a><div class="small soft">${x.cadre}</div></div><span class="small">${x.retire < S.today ? html`<span class="tag vac">તારીખ વીતી ગઈ</span> ` : ''}${fmt(x.retire)}</span></li>`)}</ul></section>` : ''}
     <section class="card"><h2>તાજેતરની વેકન્સી</h2>${d.vacancies.length ? html`<ul class="list">${d.vacancies.map((p) => html`<li><div><a href="#/position/${p.id}"><b>${p.designation}</b></a><div class="small soft">${place(p)}</div>${p.pending && html`<div class="small">આવનાર: ${p.pending.officer}</div>`}</div><span class="small soft">${p.since ? `${fmt(p.since)} થી` : ''}</span></li>`)}</ul><p style="margin:.8rem 0 0"><a href="#/vacancies">બધી ${v} ખાલી જગ્યા જુઓ</a></p>` : html`<p class="soft" style="margin:0">${d.positions ? 'બધી જગ્યા ભરાયેલી છે.' : 'હજી કોઈ જગ્યા ઉમેરી નથી.'}</p>`}</section>
   </div></div>`;
   bindAdd(m);
@@ -116,7 +151,7 @@ async function dashboard(m, _, q) {
 
 /* ---------- જિલ્લાવાર ---------- */
 async function districts(m) {
-  const { rows } = await quick('/districts'), main = S.meta.types.find((t) => t.single)?.gu;
+  const { rows } = await quick('/districts'), main = (S.meta.types.find((t) => t.gu === MAIN_TYPE.gu && t.single) ?? S.meta.types.find((t) => t.single))?.gu;
   m.innerHTML = html`${head('ગુજરાતના જિલ્લા', main ? `દરેક જિલ્લામાં ${main} અને બાકીની જગ્યાઓ` : '')}<section class="card">${tileMap(rows, main)}</section>
   <section class="card"><h2>જિલ્લાની યાદી</h2><div class="tbl"><table class="cards"><thead><tr><th>જિલ્લો<th>${main ?? 'અધિકારી'}<th>કુલ જગ્યા<th>ભરાયેલી<th>ખાલી</thead><tbody>${rows.map((d) => { const p = d.posts.find((x) => x.designation === main); return html`<tr><td><a class="main" href="#/district/${encodeURIComponent(d.district)}">${d.district}</a></td><td>${p ? (p.officer_id ? html`<a href="#/officer/${p.officer_id}">${p.officer_name}</a>` : vac) : '-'}</td><td data-l="કુલ જગ્યા">${d.total}</td><td data-l="ભરાયેલી">${d.filled}</td><td data-l="ખાલી">${d.total - d.filled ? html`<span class="tag vac">${d.total - d.filled}</span>` : 0}</td></tr>`; })}</tbody></table></div></section>`;
 }
@@ -135,20 +170,18 @@ const addTools = () => html`<button type="button" class="sec" data-bulk>ઘણ�
 const bindAdd = (m, dist) => m.addEventListener('click', async (e) => {
   const on = (k) => e.target.closest(`[data-${k}]`);
   if (on('addp')) { if (await positionForm(null, dist)) route(); } else if (on('bulk')) { if (await bulkForm(dist)) route(); } else if (on('addo')) { if (await officerForm()) route(); } else if (on('csvo')) await importForm();
-  else if (on('demo')) { if (await modal({ title: 'કલ્પિત માહિતી ભરવી છે?', ok: 'કલ્પિત માહિતી ભરો', body: html`<p>100 કલ્પિત અધિકારીઓ, 100 જગ્યાઓ અને નમૂનાના ઓર્ડર ઉમેરાશે, જેથી પોર્ટલ કેવી રીતે ચાલે છે તે જોઈ શકાય. પછી “સંચાલન” માંથી બધું કાઢી શકાશે.</p>`, onSave: () => api('/demo', {}) })) { toast('કલ્પિત માહિતી ભરાઈ'); await boot(); } }
-  else if (on('undemo')) { if (await modal({ title: 'કલ્પિત માહિતી કાઢવી છે?', ok: 'બધું કાઢો', danger: 1, body: html`<p><b>બધા અધિકારીઓ, જગ્યાઓ, બદલી અને ઓર્ડર કાયમ માટે નીકળી જશે,</b> તમે પોતે ઉમેરેલાં પણ. યુઝર, પદના પ્રકાર, ઓર્ડર ફોર્મેટ અને ઓડિટ લોગ રહેશે.</p>${field('ખાતરી માટે તમારો પાસવર્ડ', 'password', '', { req: 1, type: 'password', ac: 'current-password' })}`, onSave: (d) => api('/demo/clear', d) })) { toast('પોર્ટલ હવે ખાલી છે'); await boot(); } }
 });
 function startCard(d) {
   const step = (n, done, t, p, act) => html`<li class="${done ? 'done' : ''}"><span class="n" aria-hidden="true">${done ? '✓' : n}</span><div><b>${t}</b><p class="small soft">${p}</p>${act && html`<div class="actions">${act}</div>`}</div></li>`;
   return html`<section class="card start"><h2>પોર્ટલ શરૂ કરવાનાં ત્રણ પગલાં</h2><ol class="steps">
   ${step(1, d.positions, 'જગ્યાઓ ગોઠવો', d.positions ? `${d.positions} જગ્યા ઉમેરાઈ છે` : 'કયા જિલ્લામાં કયા પદની કેટલી જગ્યા છે તે લખો', html`<button type="button" class="${d.positions ? 'sec' : ''}" data-bulk>ઘણી જગ્યા એકસાથે</button><button type="button" class="sec" data-addp>એક જગ્યા ઉમેરો</button>`)}
-  ${step(2, d.officers, 'અધિકારીઓ ઉમેરો', d.officers ? `${d.officers} અધિકારી ઉમેરાયા છે` : 'એક પછી એક, અથવા Excel માંથી CSV બનાવીને બધા એકસાથે', html`<button type="button" class="${d.positions && !d.officers ? '' : 'sec'}" data-addo>અધિકારી ઉમેરો</button><button type="button" class="sec" data-csvo>CSV થી ઉમેરો</button>`)}
+  ${step(2, d.officers, 'અધિકારીઓ ઉમેરો', d.officers ? `${d.officers} અધિકારી ઉમેરાયા છે` : 'એક પછી એક, અથવા Excel ફાઇલમાંથી બધા એકસાથે', html`<button type="button" class="${d.positions && !d.officers ? '' : 'sec'}" data-addo>અધિકારી ઉમેરો</button><button type="button" class="sec" data-csvo>Excel થી ઉમેરો</button>`)}
   ${step(3, d.filled && d.filled === d.positions, 'અધિકારીઓને જગ્યા પર મૂકો', d.positions ? `${d.positions - d.filled} જગ્યા ખાલી છે` : 'નકશામાં જિલ્લો ખોલીને “અધિકારી મૂકો” દબાવો', d.positions > d.filled && html`<a class="btn ${d.officers ? '' : 'sec'}" href="#/${isAdmin() ? 'manage/posts?state=vacant' : 'vacancies'}">ખાલી જગ્યાઓ જુઓ</a>`)}
-  </ol>${isAdmin() && !d.positions && !d.officers ? html`<p class="small soft try">પહેલાં અજમાવી જોવું છે? <button type="button" class="link" data-demo>કલ્પિત માહિતી ભરીને જુઓ</button></p>` : ''}</section>`;
+  </ol></section>`;
 }
 async function bulkForm(dist = '') {
   const known = Object.values(STANDARD), types = [...S.meta.types.map((t) => ({ gu: t.gu, en: t.en, single: t.single, office: known.find((k) => k[0] === t.gu)?.[2] ?? '' })), ...known.filter((k) => !S.meta.types.some((t) => t.gu === k[0])).map((k) => ({ gu: k[0], en: k[1], office: k[2] }))];
-  const row = (t, i) => html`<tr data-i="${i}"><td>${t ? html`<b>${t.gu}</b>${t.single ? html`<span class="soft">દરેક જિલ્લામાં એક</span>` : ''}` : html`<input data-f="designation" aria-label="બીજું પદ" placeholder="બીજું પદ"><input data-f="en" aria-label="અંગ્રેજી નામ" placeholder="અંગ્રેજી નામ">`}</td><td><input data-f="office" aria-label="કચેરી" placeholder="કચેરી" value="${t?.office ?? ''}" list="dl-offices"></td><td><input data-f="count" type="number" inputmode="numeric" min="0" max="${t?.single ? 1 : 50}" aria-label="દરેક જિલ્લામાં સંખ્યા" value="${t?.single && !dist ? 1 : 0}"></td></tr>`;
+  const row = (t, i) => html`<tr data-i="${i}"><td>${t ? html`<b>${t.gu}</b>${t.single ? html`<span class="soft">દરેક જિલ્લામાં એક</span>` : ''}` : html`<input data-f="designation" aria-label="બીજું પદ" placeholder="બીજું પદ"><input data-f="en" aria-label="અંગ્રેજી નામ" placeholder="અંગ્રેજી નામ">`}</td><td><input data-f="office" aria-label="કચેરી" placeholder="કચેરી" value="${t?.office ?? ''}" list="dl-offices"></td><td><input data-f="count" type="number" inputmode="numeric" min="0" max="${t?.single ? 1 : 50}" aria-label="દરેક જિલ્લામાં સંખ્યા" value="${t?.gu === MAIN_TYPE.gu && !dist ? 1 : 0}"></td></tr>`;
   const r = await modal({ title: 'ઘણી જગ્યા એકસાથે ઉમેરો', ok: 'જગ્યાઓ ઉમેરો', body: html`<label>ક્યાં ઉમેરવી?<select name="district"><option value="">બધા જિલ્લામાં</option>${opts(S.meta.district_list, dist)}</select></label><p class="small soft" style="margin-top:.6rem">દરેક જિલ્લામાં ઉમેરવાની સંખ્યા લખો. “દરેક જિલ્લામાં એક” પદ જ્યાં પહેલેથી હોય ત્યાં ફરી નહીં ઉમેરાય. સ્થળ તરીકે જિલ્લાનું મુખ્ય મથક લેવાશે.</p><table class="bulk"><thead><tr><th>પદ<th>કચેરી<th>સંખ્યા</thead><tbody>${[...types, null].map(row)}</tbody></table><p data-sum aria-live="polite"></p>${datalists()}`,
     ready: (d) => { const sum = () => { const n = $$('[data-f=count]', d).reduce((a, x) => a + (+x.value || 0), 0) * ($('[name=district]', d).value ? 1 : S.meta.district_list.length); $('[data-sum]', d).innerHTML = html`<b>કુલ ${n} જગ્યા</b>`; }; $('form', d).addEventListener('input', sum); sum(); },
     onSave: (f, el) => api('/positions/bulk', { district: f.district, items: $$('[data-i]', el).map((tr) => { const v = (k) => $(`[data-f=${k}]`, tr)?.value.trim() ?? '', t = types[+tr.dataset.i]; return { designation: t?.gu ?? v('designation'), en: t?.en ?? v('en'), office: v('office'), count: +v('count') }; }) }) });
@@ -184,36 +217,96 @@ async function changeDialog({ officerId = null, positionId = null }) {
 }
 
 /* ---------- સંચાલન ---------- */
+const bindDel = (m, kind, label, title) => m.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-del]'), x = b && m.rows.find((y) => y.id === +b.dataset.del); if (!x) return;
+  if (await modal({ title, ok: 'કાયમ માટે કાઢો', danger: 1, body: html`<p><b>${label(x)}</b></p><p>ભૂલથી અથવા અજમાવવા ઉમેરેલી નોંધ માટે જ વાપરો. સેવા પૂરી થઈ હોય તો અધિકારીની સ્થિતિ બદલો, અને જગ્યા રદ થઈ હોય તો તેને બંધ કરો.</p>`, onSave: () => api(`/${kind}/${x.id}`, undefined, 'DELETE') })) { toast('કાઢી નાખ્યું'); await loadMeta(); route(); }
+});
 const TERMS = { type: 'પદના પ્રકાર', district: 'જિલ્લા', office: 'કચેરીઓ', place: 'સ્થળો', cadre: 'સંવર્ગ' };
 async function manage(m, tab = 'start', q) {
   if (!isAdmin()) throw new Error('આ કામ માટે તમને પરવાનગી નથી');
-  const pre = html`<nav class="tabs" aria-label="સંચાલન">${[['start', 'શરૂઆત'], ['posts', 'ખાલી / ભરાયેલી જગ્યા'], ['officers', 'અધિકારીઓ'], ...Object.entries(TERMS)].map(([k, v]) => html`<a href="#/manage/${k}" ${k === tab ? html`aria-current="page"` : ''}>${v}</a>`)}</nav>`, sub = 'અહીંથી બધું ઉમેરો, સુધારો અને બદલો';
+  const pre = html`<nav class="tabs" aria-label="સંચાલન">${[['start', 'શરૂઆત'], ['posts', 'ખાલી / ભરાયેલી જગ્યા'], ['officers', 'અધિકારીઓ'], ...Object.entries(TERMS), ['backup', 'બેકઅપ']].map(([k, v]) => html`<a href="#/manage/${k}" ${k === tab ? html`aria-current="page"` : ''}>${v}</a>`)}</nav>`, sub = 'અહીંથી બધું ઉમેરો, સુધારો અને બદલો';
   if (tab === 'start') {
     const [d, { rows }] = await Promise.all([quick('/dashboard'), quick('/districts')]);
-    m.innerHTML = html`${head('સંચાલન', sub)}${pre}${startCard(d)}<section class="card"><h2>જિલ્લો ખોલીને ફેરફાર કરો</h2>${tileMap(rows)}</section>${S.demo ? html`<section class="card"><h2>કલ્પિત માહિતી</h2><p>હાલ પોર્ટલમાં કલ્પિત માહિતી છે. સાચી માહિતી ભરતા પહેલાં તેને કાઢો.</p><button type="button" class="danger" data-undemo>કલ્પિત માહિતી કાઢો</button></section>` : ''}`;
+    m.innerHTML = html`${head('સંચાલન', sub)}${pre}${startCard(d)}<section class="card"><h2>જિલ્લો ખોલીને ફેરફાર કરો</h2>${tileMap(rows)}</section>`;
     bindAdd(m); return;
   }
+  if (tab === 'backup') return backupTab(m, pre, sub);
   if (tab === 'posts') {
     await listPage(m, { base: 'manage/posts', q, pre, title: 'સંચાલન', sub, actions: addTools(), filters: html`${posFilters(q)}${sel('સ્થિતિ', 'state', [['filled', 'ભરાયેલી'], ['vacant', 'ખાલી'], ['closed', 'બંધ કરેલી']], q, 'ચાલુ બધી')}`, load: (qs) => api(`/positions?${qs}`), cols: ['પદ', 'સ્થાન', 'હાલના અધિકારી', ''],
-      row: (p) => html`<tr><td><a class="main" href="#/position/${p.id}">${p.designation}</a><span class="soft">${p.code}</span></td><td>${p.district}<span class="soft">${p.office}, ${p.place}</span></td><td>${p.officer_id ? html`<a href="#/officer/${p.officer_id}">${p.officer_name}</a>` : p.active ? vac : html`<span class="tag">બંધ</span>`}${p.pending && html`<span class="soft">આવનાર: ${p.pending.officer}</span>`}</td><td class="acts">${p.active ? html`<button class="sec" data-chg="${p.id}">${p.officer_id ? 'અધિકારી બદલો' : 'અધિકારી મૂકો'}</button>` : ''}<button class="link" data-ed="${p.id}">સુધારો</button></td></tr>` });
-    bindChange(m); bindAdd(m);
+      row: (p) => html`<tr><td><a class="main" href="#/position/${p.id}">${p.designation}</a><span class="soft">${p.code}</span></td><td>${p.district}<span class="soft">${p.office}, ${p.place}</span></td><td>${p.officer_id ? html`<a href="#/officer/${p.officer_id}">${p.officer_name}</a>` : p.active ? vac : html`<span class="tag">બંધ</span>`}${p.pending && html`<span class="soft">આવનાર: ${p.pending.officer}</span>`}</td><td class="acts">${p.active ? html`<button class="sec" data-chg="${p.id}">${p.officer_id ? 'અધિકારી બદલો' : 'અધિકારી મૂકો'}</button>` : ''}<button class="link" data-ed="${p.id}">સુધારો</button>${!p.officer_id && html`<button class="link" data-del="${p.id}">કાઢો</button>`}</td></tr>` });
+    bindChange(m); bindAdd(m); bindDel(m, 'positions', (p) => `${p.designation}, ${p.office}, ${p.place} (${p.code})`, 'જગ્યા કાઢવી છે?');
     m.addEventListener('click', async (e) => { const b = e.target.closest('[data-ed]'); if (b && await positionForm(m.rows.find((p) => p.id === +b.dataset.ed))) route(); });
     return;
   }
   if (tab === 'officers') {
-    await listPage(m, { base: 'manage/officers', q, pre, title: 'સંચાલન', sub, actions: html`<button class="sec" data-csvo>CSV થી ઉમેરો</button><button data-addo>અધિકારી ઉમેરો</button>`, filters: html`${search(q, 'નામ, કોડ, પદ અથવા સ્થળ')}${sel('જિલ્લો', 'district', S.meta.districts, q)}${sel('પોસ્ટિંગ', 'posting', [['posted', 'પોસ્ટિંગ પર'], ['waiting', 'રાહમાં']], q)}${sel('સ્થિતિ', 'status', Object.entries(FSTAT), q)}`, load: (qs) => api(`/officers?${qs}`), cols: ['અધિકારી', 'હાલની જગ્યા', 'સ્થિતિ', ''],
-      row: (f) => html`<tr><td><a class="main" href="#/officer/${f.id}">${f.name}</a><span class="soft">${f.code}</span></td><td>${f.designation ? html`${f.designation}<span class="soft">${f.office}, ${f.place}</span>` : '-'}</td><td>${f.pending ? html`<span class="tag info">બદલી બાકી</span>` : f.status !== 'active' ? html`<span class="tag">${FSTAT[f.status]}</span>` : f.designation ? html`<span class="tag ok">સક્રિય</span>` : html`<span class="tag vac">પોસ્ટિંગની રાહમાં</span>`}</td><td class="acts">${f.status === 'active' && !f.pending ? html`<button class="sec" data-mvo="${f.id}">જગ્યા બદલો</button>` : ''}<button class="link" data-ed="${f.id}">સુધારો</button></td></tr>` });
-    bindAdd(m);
+    await listPage(m, { base: 'manage/officers', q, pre, title: 'સંચાલન', sub, actions: html`<button class="sec" data-csvo>Excel થી ઉમેરો</button><button data-addo>અધિકારી ઉમેરો</button>`, filters: html`${search(q, 'નામ, કોડ, પદ અથવા સ્થળ')}${sel('જિલ્લો', 'district', S.meta.districts, q)}${sel('સંવર્ગ', 'cadre', S.meta.cadres, q)}${sel('પોસ્ટિંગ', 'posting', [['posted', 'પોસ્ટિંગ પર'], ['waiting', 'રાહમાં']], q)}${sel('સ્થિતિ', 'status', Object.entries(FSTAT), q)}`, load: (qs) => api(`/officers?${qs}`), cols: ['અધિકારી', 'હાલની જગ્યા', 'સ્થિતિ', ''],
+      row: (f) => html`<tr><td><a class="main" href="#/officer/${f.id}">${f.name}</a><span class="soft">${f.code}</span></td><td>${f.designation ? html`${f.designation}<span class="soft">${f.office}, ${f.place}</span>` : '-'}</td><td>${f.pending ? html`<span class="tag info">બદલી બાકી</span>` : f.status !== 'active' ? html`<span class="tag">${FSTAT[f.status]}</span>` : f.designation ? html`<span class="tag ok">સક્રિય</span>` : html`<span class="tag vac">પોસ્ટિંગની રાહમાં</span>`}</td><td class="acts">${f.status === 'active' && !f.pending ? html`<button class="sec" data-mvo="${f.id}">જગ્યા બદલો</button>` : ''}<button class="link" data-ed="${f.id}">સુધારો</button><button class="link" data-del="${f.id}">કાઢો</button></td></tr>` });
+    bindAdd(m); bindDel(m, 'officers', (f) => `${f.name} (${f.code})`, 'અધિકારી કાઢવા છે?');
     m.addEventListener('click', async (e) => { const a = e.target.closest('[data-mvo]'), b = e.target.closest('[data-ed]'); if ((a && await changeDialog({ officerId: +a.dataset.mvo })) || (b && await officerForm(m.rows.find((f) => f.id === +b.dataset.ed)))) route(); });
     return;
   }
   if (!TERMS[tab]) return notFound(m);
   const { rows } = await api(`/terms/${tab}`), type = tab === 'type', count = type || tab === 'district';
   m.innerHTML = html`${head('સંચાલન', sub, html`<button data-new>નવું ઉમેરો</button>`)}${pre}<section class="card"><h2>${TERMS[tab]}</h2><p class="small soft">નામ બદલશો તો આખા પોર્ટલમાં બદલાશે. અંગ્રેજી નામ અંગ્રેજી ભાષામાં દેખાય છે. મોકલેલા અને મંજૂર ઓર્ડરની ફાઇલ બદલાતી નથી.</p><div class="tbl"><table class="cards"><thead><tr><th>ગુજરાતી નામ<th>અંગ્રેજી નામ<th>${tab === 'cadre' ? 'વપરાશ' : 'જગ્યાઓ'}${count && html`<th>ખાલી`}<th>સ્થિતિ<th></thead><tbody>${rows.map((t) => html`<tr><td data-raw><b>${t.gu}</b></td><td data-raw>${t.en || '-'}</td><td data-l="જગ્યાઓ">${t.used}</td>${count && html`<td data-l="ખાલી">${t.vacant}</td>`}<td>${t.active ? html`<span class="tag ok">ચાલુ</span>` : html`<span class="tag">બંધ</span>`}${t.single ? html` <span class="tag info">દરેક જિલ્લામાં એક</span>` : ''}</td><td class="acts"><button class="link" data-ed="${t.id}">સુધારો</button>${!t.used && html`<button class="link" data-rm="${t.id}">કાઢો</button>`}</td></tr>`)}</tbody></table></div></section>`;
-  const form = async (t) => { if (await modal({ title: t ? 'નામ સુધારો' : 'નવું ઉમેરો', body: html`<div class="grid">${field('ગુજરાતી નામ', 'gu', t?.gu, { req: 1 })}${field('અંગ્રેજી નામ', 'en', t?.en, { req: 1 })}${type && html`<label class="check full"><input type="checkbox" name="single" value="1" ${t?.single ? html`checked` : ''}>દરેક જિલ્લામાં આ પદની એક જ જગ્યા હોય</label>`}<label class="check full"><input type="checkbox" name="active" value="1" ${!t || t.active ? html`checked` : ''}>નવી જગ્યા ઉમેરતી વખતે યાદીમાં બતાવો</label></div>`, onSave: (d) => { const x = { ...d, active: !!d.active, single: !!d.single }; return t ? api(`/terms/${t.id}`, x, 'PUT') : api(`/terms/${tab}`, x); } })) { toast('સચવાયું'); await loadMeta(); route(); } };
+  const form = async (t) => { if (await modal({ title: t ? 'નામ સુધારો' : 'નવું ઉમેરો', body: html`<div class="grid">${field('ગુજરાતી નામ', 'gu', t?.gu, { req: 1 })}${field('અંગ્રેજી નામ', 'en', t?.en, { req: 1 })}${tab === 'cadre' ? field('મંજૂર જગ્યાની સંખ્યા', 'sanctioned', t?.sanctioned || '', { type: 'number' }) : ''}${type && html`<label class="check full"><input type="checkbox" name="single" value="1" ${t?.single ? html`checked` : ''}>દરેક જિલ્લામાં આ પદની એક જ જગ્યા હોય</label>`}<label class="check full"><input type="checkbox" name="active" value="1" ${!t || t.active ? html`checked` : ''}>નવી જગ્યા ઉમેરતી વખતે યાદીમાં બતાવો</label></div>`, onSave: (d) => { const x = { ...d, active: !!d.active, single: !!d.single }; return t ? api(`/terms/${t.id}`, x, 'PUT') : api(`/terms/${tab}`, x); } })) { toast('સચવાયું'); await loadMeta(); route(); } };
   $('[data-new]', m).onclick = () => form();
   $$('[data-ed]', m).forEach((b) => { b.onclick = () => form(rows.find((t) => t.id === +b.dataset.ed)); });
   $$('[data-rm]', m).forEach((b) => { b.onclick = async () => { const t = rows.find((x) => x.id === +b.dataset.rm); if (await modal({ title: 'યાદીમાંથી કાઢવું છે?', ok: 'કાઢો', danger: 1, body: html`<p data-raw><b>${t.gu}</b> ${t.en && `(${t.en})`}</p>`, onSave: () => api(`/terms/${t.id}`, undefined, 'DELETE') })) { toast('યાદીમાંથી કાઢ્યું'); await loadMeta(); route(); } }; });
+}
+
+/* ---------- રિપોર્ટ ---------- */
+const COND = { has: 'સમાવે છે', eq: 'બરાબર', ne: 'સિવાય', range: 'થી / સુધી' }, CONDS = { text: ['has', 'eq'], list: ['eq', 'ne'], date: ['range'], num: ['range'] };
+const READY = [
+  ['અધિકારીઓની યાદી', 'officers', 'name post cadre dob qualification native scale_date deemed_date since', { cadre: ['filled'], status: ['eq', ['સેવામાં સક્રિય', 'પ્રતિનિયુક્તિ પર']] }, 'cadre'], ['વેકન્સી યાદી', 'positions', 'post post_type district department vacancy_reason charge charge_order remarks', { state: ['eq', ['ખાલી']] }, 'department'],
+  ['RAC / DRDA / TASP', 'matrix', ''], ['પોસ્ટિંગની રાહમાં', 'officers', 'name cadre dob qualification native scale_date away_since remarks', { status: ['eq', ['સેવામાં સક્રિય']], designation: ['blank'], away_reason: ['blank'] }],
+  ['લાંબા સમયનો વધારાનો હવાલો', 'charges', 'holder own post order_ref start_date', { state: ['eq', ['ચાલુ']] }], ['આ વર્ષે નિવૃત્તિ', 'officers', 'name post dob retire_on cadre status remarks', { retire_on: ['range', '@Y-01-01', '@Y-12-31'] }, 'retire_on'],
+  ['અમદાવાદ અને ગાંધીનગર', 'officers', 'name post cadre dob qualification native scale_date since', { district: ['eq', ['અમદાવાદ', 'ગાંધીનગર']] }, 'cadre'],
+];
+async function reportPage(m, src = 'officers', q) {
+  const d = await api(`/reports/${encodeURIComponent(src)}`), F = d.fields, by = new Map(F.map((f) => [f.key, f]));
+  m.innerHTML = html`${head('રિપોર્ટ', 'કોઈ પણ ફીલ્ડ પસંદ કરો અને તે ભરેલું કે ખાલી હોય તે પ્રમાણે યાદી બનાવો')}<nav class="tabs" aria-label="રિપોર્ટ">${d.sources.map(([k, v]) => html`<a href="#/reports/${k}" ${k === src ? html`aria-current="page"` : ''}>${v}</a>`)}<a href="#/reports/lists">તૈયાર યાદીઓ</a></nav>
+  <div class="ready"><b>તૈયાર રિપોર્ટ</b>${READY.map(([label, s], i) => html`<a href="#/reports/${s}?r=${i}" ${q?.r === String(i) ? html`aria-current="page"` : ''}>${label}</a>`)}</div>
+  <form><section class="card"><div class="head" style="margin-bottom:.6rem"><h2 style="margin:0">ફીલ્ડ અને શરત</h2><div class="actions"><button type="button" class="link" data-all="1">બધાં ફીલ્ડ લો</button><button type="button" class="link" data-all="">બધાં કાઢો</button><button type="button" class="link" data-reset>ફરી શરૂ કરો</button></div></div>
+  <div class="rep"><div class="rh" aria-hidden="true"><span>રિપોર્ટમાં બતાવો</span><span>કેટલામાં છે</span><span>શરત</span></div>${F.map((f) => html`<div class="rf" data-k="${f.key}"><label class="check"><input type="checkbox" data-col ${f.on ? html`checked` : ''}>${f.label}</label>
+    <div class="fill"><button type="button" data-q="filled" aria-pressed="false">ભરેલું ${f.filled}</button><button type="button" data-q="blank" aria-pressed="false">ખાલી ${d.total - f.filled}</button></div>
+    <div class="cond"><select data-op aria-label="${f.label}">${opts([['filled', 'ભરેલું હોય'], ['blank', 'ખાલી હોય'], ...CONDS[f.type].map((k) => [k, COND[k]])], '', 'કોઈ શરત નહીં')}</select><span data-v></span></div></div>`)}</div></section>
+  <section class="card"><div class="filters"><label>ગણતરી<select name="group">${opts(F.map((f) => [f.key, `${f.label} પ્રમાણે સંખ્યા`]), '', 'યાદી બતાવો')}</select></label><label>શેના ક્રમમાં<select name="sort">${opts(F.map((f) => [f.key, f.label]), '', 'સામાન્ય')}</select></label><label>ગોઠવણ<select name="desc">${opts([['1', 'ઊતરતો']], '', 'ચડતો')}</select></label></div>
+  <div class="actions mid" style="justify-content:flex-start"><button type="button" data-x="xlsx">Excel ડાઉનલોડ</button><button type="button" class="sec" data-x="csv">CSV ડાઉનલોડ</button><button type="button" class="sec" data-pr>પ્રિન્ટ / PDF</button></div><div class="out" aria-live="polite"></div></section></form>`;
+  const f = $('form', m), out = $('.out', m); let timer, n = 0;
+  if (src === 'matrix') $$('form > .card:first-child, .filters', m).forEach((x) => { x.hidden = true; });
+  const query = () => ({ source: src, columns: $$('.rf', m).filter((r) => $('[data-col]', r).checked).map((r) => r.dataset.k), group: f.group.value || undefined, sort: f.sort.value || undefined, desc: !!f.desc.value,
+    filters: $$('.rf', m).filter((r) => $('[data-op]', r).value).map((r) => ({ field: r.dataset.k, op: $('[data-op]', r).value, value: $('.pick', r) ? $$('.pick input:checked', r).map((x) => x.value) : $('[data-i=value]', r)?.value ?? '', from: $('[data-i=from]', r)?.value ?? '', to: $('[data-i=to]', r)?.value ?? '' })) });
+  const cell = (v, c) => (v === null ? '' : c.type === 'date' ? fmt(v) : v), table = (r) => html`<table class="rt"><thead><tr>${r.cols.map((c) => html`<th scope="col">${c.label}</th>`)}</tr></thead><tbody>${r.rows.map((x) => html`<tr>${x.map((v, i) => html`<td>${v === null && f.group.value && !i ? 'ખાલી' : cell(v, r.cols[i])}</td>`)}</tr>`)}</tbody></table>`;
+  const run = async () => {
+    if (n && !m.isConnected) return; const my = ++n; out.setAttribute('aria-busy', 'true');
+    try { const r = await api('/reports', query()); if (my !== n) return; out.innerHTML = html`<p class="small soft">${r.total} નોંધ મળી</p>${r.rows.length ? html`<div class="tbl">${table(r)}</div>${r.rows.length < r.total && !f.group.value ? html`<p class="small soft">પહેલી ${r.rows.length} બતાવી છે. ડાઉનલોડમાં બધી આવશે.</p>` : ''}` : empty('આ શરત પ્રમાણે કંઈ મળ્યું નથી.')}`; }
+    catch (e) { if (my !== n) return; out.innerHTML = retryBox(e); $('[data-retry]', out).type = 'button'; $('[data-retry]', out).onclick = run; }
+    out.removeAttribute('aria-busy');
+  };
+  const setOp = (r, op) => {
+    const x = by.get(r.dataset.k), t = x.type === 'date' ? 'date' : 'number'; $('[data-op]', r).value = op; $$('[data-q]', r).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === op)));
+    $('[data-v]', r).innerHTML = op === 'range' ? html`<input type="${t}" data-i="from" aria-label="થી"><span class="soft" aria-hidden="true">→</span><input type="${t}" data-i="to" aria-label="સુધી">` : ['eq', 'ne'].includes(op) && x.options ? html`<div class="pick" role="group" aria-label="${x.label}">${x.options.map((v) => html`<label class="check"><input type="checkbox" value="${v}">${v}</label>`)}</div>` : ['has', 'eq'].includes(op) ? html`<input data-i="value" aria-label="કિંમત" placeholder="લખો">` : '';
+  };
+  // તૈયાર રિપોર્ટ: ફીલ્ડ અને શરત પહેલેથી ભરેલાં
+  const ready = READY[+q?.r]; if (ready && ready[1] === src) {
+    const [, , cols, conds = {}, sort] = ready; $$('.rf', m).forEach((r) => { $('[data-col]', r).checked = cols.split(' ').includes(r.dataset.k); }); $$('.rf', m).sort((a, b) => (cols.split(' ').indexOf(a.dataset.k) + 1 || 99) - (cols.split(' ').indexOf(b.dataset.k) + 1 || 99)).forEach((r) => r.parentElement.append(r));
+    for (const [k, [op, a, b]] of Object.entries(conds)) { const r = $(`.rf[data-k=${k}]`, m); setOp(r, op); if (op === 'range') { $('[data-i=from]', r).value = a.replace('@Y', S.today.slice(0, 4)); $('[data-i=to]', r).value = b.replace('@Y', S.today.slice(0, 4)); } else $$('.pick input', r).forEach((x) => { x.checked = a.includes(x.value); }); }
+    if (sort) f.sort.value = sort;
+  }
+  f.onsubmit = (e) => e.preventDefault();
+  f.addEventListener('input', (e) => { if (e.target.matches('[data-op]')) setOp(e.target.closest('.rf'), e.target.value); clearTimeout(timer); timer = setTimeout(run, e.target.matches('input:not([type=checkbox])') ? 350 : 0); });
+  m.addEventListener('click', async (e) => {
+    const q = e.target.closest('[data-q]'), a = e.target.closest('[data-all]'), x = e.target.closest('[data-x]');
+    if (q) { const r = q.closest('.rf'); setOp(r, $('[data-op]', r).value === q.dataset.q ? '' : q.dataset.q); run(); }
+    else if (a) { $$('[data-col]', m).forEach((c) => { c.checked = !!a.dataset.all; }); run(); }
+    else if (e.target.closest('[data-reset]')) route();
+    else if (x) { x.disabled = true; await tryDo(() => save('/reports/export', { ...query(), format: x.dataset.x, lang })); x.disabled = false; }
+    else if (e.target.closest('[data-pr]')) await tryDo(async () => {
+      const r = await api('/reports', { ...query(), all: true }); if (r.rows.length < r.total && !f.group.value) throw new Error('પ્રિન્ટમાં 5000 થી વધુ નોંધ ન આવે. Excel ડાઉનલોડ કરો.');
+      const box = document.createElement('div'); box.hidden = true; box.innerHTML = html`<h1>કેડર પોર્ટલ: ${r.label}</h1><p>${fmt(S.today)} · ${r.total} નોંધ</p>${table(r)}`; document.body.append(box); await new Promise((k) => setTimeout(k)); printDoc(box); box.remove();
+    });
+  });
+  await run();
 }
 
 /* ---------- ફિલ્ટરવાળી યાદી ---------- */
@@ -242,10 +335,10 @@ const sel = (label, name, list, q, all = 'બધા') => html`<label>${label}<se
 /* ---------- અધિકારીઓ ---------- */
 async function officers(m, _, q) {
   await listPage(m, { base: 'officers', q, title: 'અધિકારીઓ', sub: 'કોણ કઈ જગ્યાએ છે',
-    actions: html`${canExport() && html`<button class="sec" data-csv>CSV ડાઉનલોડ</button>`}${canEdit() && html`<button class="sec" data-imp>CSV થી ઉમેરો</button><button data-new>અધિકારી ઉમેરો</button>`}`,
-    filters: html`${search(q, 'નામ, કોડ, પદ અથવા સ્થળ')}${sel('પદ', 'designation', S.meta.designations, q)}${sel('જિલ્લો', 'district', S.meta.districts, q)}${sel('સ્થળ', 'place', S.meta.places, q)}${sel('પોસ્ટિંગ', 'posting', [['posted', 'પોસ્ટિંગ પર'], ['waiting', 'રાહમાં']], q)}${sel('સ્થિતિ', 'status', Object.entries(FSTAT), q)}`,
+    actions: html`${canExport() && html`<button class="sec" data-csv>CSV ડાઉનલોડ</button>`}${canEdit() && html`<button class="sec" data-imp>Excel થી ઉમેરો</button><button data-new>અધિકારી ઉમેરો</button>`}`,
+    filters: html`${search(q, 'નામ, કોડ, પદ અથવા સ્થળ')}${sel('પદ', 'designation', S.meta.designations, q)}${sel('જિલ્લો', 'district', S.meta.districts, q)}${sel('સ્થળ', 'place', S.meta.places, q)}${sel('સંવર્ગ', 'cadre', S.meta.cadres, q)}${sel('પોસ્ટિંગ', 'posting', [['posted', 'પોસ્ટિંગ પર'], ['waiting', 'રાહમાં']], q)}${sel('સ્થિતિ', 'status', Object.entries(FSTAT), q)}`,
     load: (qs) => api(`/officers?${qs}`), cols: ['અધિકારી', 'પદ', 'સ્થાન', 'ક્યારથી', 'સ્થિતિ'],
-    row: (f) => html`<tr><td><a class="main" href="#/officer/${f.id}">${f.name}</a><span class="soft">${f.code}${f.cadre && ` · ${f.cadre}`}</span></td><td>${f.designation ?? ''}</td><td>${f.office ? html`${f.place}<span class="soft">${f.office}</span>` : f.status === 'active' ? html`<span class="tag vac">પોસ્ટિંગની રાહમાં</span>` : ''}</td><td data-l="ક્યારથી" class="nowrap">${fmt(f.since)}</td><td>${f.status !== 'active' ? html`<span class="tag">${FSTAT[f.status]}</span>` : f.pending ? html`<span class="tag info">બદલી બાકી</span><span class="soft">${f.pending.to_label ? `→ ${f.pending.to_label}` : ''}</span>` : html`<span class="tag ok">સક્રિય</span>`}</td></tr>` });
+    row: (f) => html`<tr><td><a class="main" href="#/officer/${f.id}">${f.name}</a><span class="soft">${f.code}${f.cadre && ` · ${f.cadre}`}</span></td><td>${f.designation ?? ''}</td><td>${f.office ? html`${f.place}<span class="soft">${f.office}</span>` : f.away_reason ? html`<span class="soft" data-raw>${f.away_reason}</span>` : f.status === 'active' ? html`<span class="tag vac">પોસ્ટિંગની રાહમાં</span>` : ''}</td><td data-l="ક્યારથી" class="nowrap">${fmt(f.since ?? f.away_since)}</td><td>${f.status !== 'active' ? html`<span class="tag">${FSTAT[f.status]}</span>` : f.pending ? html`<span class="tag info">બદલી બાકી</span><span class="soft">${f.pending.to_label ? `→ ${f.pending.to_label}` : ''}</span>` : html`<span class="tag ok">સક્રિય</span>`}</td></tr>` });
   $('[data-csv]', m)?.addEventListener('click', () => tryDo(() => save(`/officers.csv?${m.dataset.qs}`)));
   $('[data-new]', m)?.addEventListener('click', async () => { const r = await officerForm(); if (r) go(`#/officer/${r.id}`); });
   $('[data-imp]', m)?.addEventListener('click', importForm);
@@ -253,7 +346,8 @@ async function officers(m, _, q) {
 const vacantItems = async () => (await api('/positions?state=vacant&size=1000')).rows.filter((p) => !p.pending).map((p) => ({ id: p.id, label: `${p.designation}, ${p.office}, ${p.place}`, sub: p.code, vac: true }));
 async function officerForm(f, at) {
   const items = f ? null : await vacantItems();
-  const r = await modal({ title: f ? 'અધિકારીની માહિતી સુધારો' : 'નવા અધિકારી', body: html`<div class="grid">${field('અધિકારી કોડ', 'code', f?.code, f ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}${field('નામ', 'name', f?.name, { req: 1 })}${field('નામ (અંગ્રેજી)', 'name_en', f?.name_en)}${field('સંવર્ગ', 'cadre', f?.cadre, { list: 'dl-cadres' })}${field('જન્મ તારીખ', 'dob', f?.dob, { type: 'date', max: S.today })}${field('સેવામાં જોડાયાની તારીખ', 'joined_service', f?.joined_service, { type: 'date', max: S.today })}${field('ફોન', 'phone', f?.phone, { type: 'tel' })}${field('ઇમેઇલ', 'email', f?.email, { type: 'email' })}${field('નોંધ', 'remarks', f?.remarks, { area: 1, full: 1 })}
+  const r = await modal({ title: f ? 'અધિકારીની માહિતી સુધારો' : 'નવા અધિકારી', body: html`<div class="grid">${field('અધિકારી કોડ', 'code', f?.code, f ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}${field('નામ', 'name', f?.name, { req: 1 })}${field('નામ (અંગ્રેજી)', 'name_en', f?.name_en)}${field('સંવર્ગ', 'cadre', f?.cadre, { list: 'dl-cadres' })}${field('જન્મ તારીખ', 'dob', f?.dob, { type: 'date', max: S.today })}${field('સેવામાં જોડાયાની તારીખ', 'joined_service', f?.joined_service, { type: 'date', max: S.today })}${field('લાયકાત', 'qualification', f?.qualification)}${field('વતન', 'native', f?.native)}${field('સ્કેલમાં નિમણૂકની તારીખ', 'scale_date', f?.scale_date, { type: 'date' })}${field('માની લીધેલી તારીખ (Deemed)', 'deemed_date', f?.deemed_date, { type: 'date' })}${field('નિવૃત્તિની તારીખ, 58 વર્ષથી અલગ હોય તો', 'retire_on', f?.retire_on, { type: 'date' })}${field('ફોન', 'phone', f?.phone, { type: 'tel' })}${field('ઇમેઇલ', 'email', f?.email, { type: 'email' })}${field('નોંધ', 'remarks', f?.remarks, { area: 1, full: 1 })}
+    ${f && !f.current && !f.position_id && html`${field('પોસ્ટિંગ વગર હોવાનું કારણ', 'away_reason', f.away_reason, { ph: 'જેમ કે ફરજ મોકૂફી. પોસ્ટિંગની રાહમાં હોય તો ખાલી રાખો' })}${field('પોસ્ટિંગ વગર ક્યારથી', 'away_since', f.away_since, { type: 'date' })}`}
     ${!f && html`<div class="full"><h3>હાલની જગ્યા</h3><p class="small soft" style="margin:0">પોસ્ટિંગ ન થઈ હોય તો ખાલી રાખો. અહીં માત્ર ખાલી જગ્યાઓ દેખાય છે.</p></div><label>જગ્યા <span class="opt">(વૈકલ્પિક)</span><div data-pos></div></label>${field('હાજર થયાની તારીખ', 'start_date', at ? S.today : '', { type: 'date', max: S.today })}`}</div>${datalists()}`,
     ready: (d) => !f && combo($('[data-pos]', d), { items, value: at?.id, name: 'position_id', label: 'જગ્યા', placeholder: 'પદ અથવા સ્થળ લખો' }),
     onSave: (d) => (f ? api(`/officers/${f.id}`, { ...d, version: f.version }, 'PUT') : api('/officers', d)) });
@@ -261,18 +355,20 @@ async function officerForm(f, at) {
   return r;
 }
 async function importForm() {
-  const r = await modal({ title: 'CSV થી અધિકારીઓ ઉમેરો', ok: 'તપાસીને ઉમેરો', body: html`<p>Excel માં યાદી ભરી “CSV UTF-8” તરીકે સાચવો. એક પણ પંક્તિમાં ભૂલ હશે તો કંઈ સચવાશે નહીં.</p><p><button type="button" class="link" data-s>નમૂનાની ફાઇલ ડાઉનલોડ કરો</button></p><label>CSV ફાઇલ<input type="file" name="file" accept=".csv,text/csv,.txt" required></label>`,
+  const r = await modal({ title: 'Excel અથવા CSV માંથી ઉમેરો', ok: 'તપાસીને ઉમેરો', body: html`<p>દરેક પંક્તિમાં અધિકારી, જગ્યા અથવા બંને હોઈ શકે. માત્ર જગ્યા હોય તો તે ખાલી જગ્યા તરીકે ઉમેરાશે. એક પણ પંક્તિમાં ભૂલ હશે તો કંઈ સચવાશે નહીં.</p><p><button type="button" class="link" data-s>નમૂનાની ફાઇલ ડાઉનલોડ કરો</button></p><label>Excel અથવા CSV ફાઇલ<input type="file" name="file" accept=".xlsx,.csv,text/csv,.txt" required></label>`,
     ready: (d) => { $('[data-s]', d).onclick = () => tryDo(() => save('/import/sample.csv')); },
-    onSave: async (d) => { const x = await api('/import', { csv: await d.file.text() }); if (!x.saved) throw Object.assign(new Error('કંઈ સચવાયું નથી'), { errors: ['કંઈ સચવાયું નથી. આ પંક્તિઓ સુધારો:', ...x.errors.map((e) => `પંક્તિ ${e.row}: ${e.error}`)] }); return x; } });
+    onSave: async (d) => { const b = {}; if (/\.xlsx$/i.test(d.file.name)) { const { readXlsx } = await part(import('./xlsx-read.js')), [one, ...rest] = await readXlsx(d.file); b.csv = one.rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n'); b.cadres = rest.find((s) => /Sanctioned|મંજૂર/.test(s.name))?.rows.slice(1).filter((r) => r[0]).map((r) => ({ name: r[0], sanctioned: r[1] })); } else b.csv = await d.file.text();
+      const x = await api('/import', b); if (!x.saved) throw Object.assign(new Error('કંઈ સચવાયું નથી'), { errors: ['કંઈ સચવાયું નથી. આ પંક્તિઓ સુધારો:', ...x.errors.map((e) => `પંક્તિ ${e.row}: ${e.error}`)] }); return x; } });
   if (r) { toast(`${r.count} અધિકારી અને ${r.new_positions} નવી જગ્યા ઉમેરાઈ`); await loadMeta(); route(); }
 }
 async function officer(m, id) {
   const f = await api(`/officers/${id}`), c = f.current, act = f.status === 'active';
   m.innerHTML = html`${head(f.name, `${f.code}${f.cadre ? ` · ${f.cadre}` : ''}${f.name_en ? ` · ${f.name_en}` : ''}`, canEdit() && html`<button class="sec" data-e>માહિતી સુધારો</button>${act && !c && !f.pending && html`<button class="sec" data-p>જગ્યા આપો</button>`}${isAdmin() && act && !f.pending && html`<button class="sec" data-chg>સીધો ફેરફાર</button>`}${act && !f.pending && html`<a class="btn" href="#/order-edit/new?officer=${f.id}">બદલી કરો</a>`}`, ['#/officers', 'અધિકારીઓ'])}
-  <div class="cols"><div><section class="card"><h2>હાલની પોસ્ટિંગ</h2>${c ? html`<p style="margin:0"><a href="#/position/${c.position_id}"><b>${c.designation}</b></a><br>${place(c)}${c.district !== c.place && `, ${c.district}`}<br><span class="soft">${fmt(c.start_date)} થી</span></p>` : html`<p style="margin:0">${act ? html`<span class="tag vac">પોસ્ટિંગની રાહમાં</span>` : html`<span class="tag">${FSTAT[f.status]}</span>`}</p>`}
+  <div class="cols"><div><section class="card"><h2>હાલની પોસ્ટિંગ</h2>${c ? html`<p style="margin:0"><a href="#/position/${c.position_id}"><b>${c.designation}</b></a><br>${place(c)}${c.district !== c.place && `, ${c.district}`}<br><span class="soft">${fmt(c.start_date)} થી</span></p>` : html`<p style="margin:0">${act ? html`<span class="tag vac">${f.away_reason || 'પોસ્ટિંગની રાહમાં'}</span>` : html`<span class="tag">${FSTAT[f.status]}</span>${f.away_reason && html` ${f.away_reason}`}`}${f.away_since && html`<br><span class="soft">${fmt(f.away_since)} થી</span>`}</p>`}
+    ${f.charges.length ? html`<h3 style="margin:1rem 0 .3rem">વધારાનો હવાલો</h3><ul class="list">${f.charges.map((h) => html`<li><div><a href="#/position/${h.position_id}"><b>${h.designation}</b></a><div class="small soft">${place(h)}</div><div class="small soft" data-raw>${h.order_ref}</div></div><span class="small">${h.start_date ? `${fmt(h.start_date)} થી` : ''}</span></li>`)}</ul>` : ''}
     ${f.pending && html`<p class="hint"><a href="#/order/${f.pending.id}">ઓર્ડર ${f.pending.number}</a>: ${f.pending.to_label ? `${f.pending.to_label} ખાતે` : ''} ${f.pending.status === 'submitted' ? 'બદલીની ચકાસણી બાકી' : f.pending.relieved_on ? `${fmt(f.pending.relieved_on)} ના રોજ છૂટા થયા, હાજર થવાનું બાકી` : 'બદલી મંજૂર, અમલ બાકી'}</p>`}</section>
   <section class="card"><h2>પોસ્ટિંગનો ઇતિહાસ</h2>${f.history.length ? html`<ol class="time">${f.history.map((h) => html`<li class="${h.end_date ? '' : 'now'}"><b>${h.designation}</b>, ${place(h)}<br><span class="small soft">${fmt(h.start_date)} થી ${h.end_date ? fmt(h.end_date) : 'આજ સુધી'}${h.end_reason && ` · ${h.end_reason}`}</span>${h.order_number && html`<br><a class="small" href="#/order/${h.start_order_id}">ઓર્ડર ${h.order_number}</a>`}</li>`)}</ol>` : html`<p class="soft" style="margin:0">કોઈ પોસ્ટિંગ નોંધાઈ નથી.</p>`}</section></div>
-  <div><section class="card"><h2>વિગતો</h2><dl><dt>સ્થિતિ</dt><dd>${FSTAT[f.status]}</dd><dt>જન્મ તારીખ</dt><dd>${f.private ? '••••••' : fmt(f.dob) || '-'}</dd><dt>સેવામાં જોડાયા</dt><dd>${fmt(f.joined_service) || '-'}</dd><dt>ફોન</dt><dd>${f.phone || '-'}</dd><dt>ઇમેઇલ</dt><dd>${f.email || '-'}</dd>${f.remarks && html`<dt>નોંધ</dt><dd>${f.remarks}</dd>`}</dl>${f.private && html`<p class="small soft" style="margin:.8rem 0 0">તમારી ભૂમિકામાં અંગત માહિતી છુપાવેલી છે.</p>`}${canEdit() && html`<p style="margin:1rem 0 0"><button class="sec" data-s>સેવાની સ્થિતિ બદલો</button></p>`}</section></div></div>`;
+  <div><section class="card"><h2>વિગતો</h2><dl><dt>સ્થિતિ</dt><dd>${FSTAT[f.status]}</dd><dt>જન્મ તારીખ</dt><dd>${f.private ? '••••••' : fmt(f.dob) || '-'}</dd>${f.private ? '' : html`<dt>નિવૃત્તિ</dt><dd>${fmt(f.retire) || '-'}</dd><dt>વતન</dt><dd>${f.native || '-'}</dd>`}<dt>સંવર્ગ</dt><dd>${f.cadre || '-'}</dd><dt>લાયકાત</dt><dd data-raw>${f.qualification || '-'}</dd><dt>સ્કેલમાં નિમણૂક</dt><dd>${fmt(f.scale_date) || '-'}${f.deemed_date && html`<br><span class="small soft">Deemed: ${fmt(f.deemed_date)}</span>`}</dd><dt>સેવામાં જોડાયા</dt><dd>${fmt(f.joined_service) || '-'}</dd><dt>ફોન</dt><dd>${f.phone || '-'}</dd><dt>ઇમેઇલ</dt><dd>${f.email || '-'}</dd>${f.remarks && html`<dt>નોંધ</dt><dd>${f.remarks}</dd>`}</dl>${f.private && html`<p class="small soft" style="margin:.8rem 0 0">તમારી ભૂમિકામાં અંગત માહિતી છુપાવેલી છે.</p>`}${canEdit() && html`<p style="margin:1rem 0 0"><button class="sec" data-s>સેવાની સ્થિતિ બદલો</button></p>`}</section></div></div>`;
   $('[data-chg]', m)?.addEventListener('click', async () => { if (await changeDialog({ officerId: f.id })) route(); });
   $('[data-e]', m)?.addEventListener('click', async () => { if (await officerForm(f)) route(); });
   $('[data-p]', m)?.addEventListener('click', async () => { const items = await vacantItems(); if (await modal({ title: `${f.name}ને જગ્યા આપો`, body: html`<p class="soft">પહેલી વાર માહિતી ભરતી વખતે આ વાપરો. બદલી માટે ઓર્ડર બનાવો.</p><div class="grid"><label>ખાલી જગ્યા<div data-pos></div></label>${field('હાજર થયાની તારીખ', 'start_date', S.today, { req: 1, type: 'date', max: S.today })}</div>`, ready: (d) => combo($('[data-pos]', d), { items, name: 'position_id', label: 'ખાલી જગ્યા', placeholder: 'પદ અથવા સ્થળ લખો' }), onSave: (d) => api(`/officers/${f.id}/posting`, d) })) { toast('પોસ્ટિંગ નોંધાઈ'); route(); } });
@@ -289,15 +385,15 @@ async function positions(m, _, q) {
   $('[data-new]', m)?.addEventListener('click', async () => { const r = await positionForm(); if (r) go(`#/position/${r.id}`); });
 }
 async function vacancies(m, _, q) {
-  await listPage(m, { base: 'vacancies', q, title: 'વેકન્સી', sub: 'જ્યાં હાલ કોઈ અધિકારી નથી તેવી જગ્યાઓ', actions: canExport() && html`<button class="sec" data-csv>CSV ડાઉનલોડ</button>`, filters: posFilters(q), none: 'આ ફિલ્ટર પ્રમાણે કોઈ જગ્યા ખાલી નથી.',
-    load: (qs) => api(`/positions?state=vacant&${qs}`), cols: ['પદ', 'સ્થાન', 'ખાલી ક્યારથી', 'છેલ્લા અધિકારી', 'આવનાર', ''],
-    row: (p) => html`<tr><td><a class="main" href="#/position/${p.id}">${p.designation}</a><span class="soft">${p.code}${p.cadre && ` · ${p.cadre}`}</span></td><td>${p.place}<span class="soft">${p.office}</span></td><td data-l="ખાલી ક્યારથી" class="nowrap">${fmt(p.vacant_since) || 'શરૂઆતથી'}</td><td data-l="છેલ્લા અધિકારી">${p.last_officer ?? '-'}</td><td data-l="આવનાર">${p.pending ? html`<a href="#/order/${p.pending.id}">${p.pending.officer}</a><span class="soft">${p.pending.status === 'submitted' ? 'ચકાસણી બાકી' : p.pending.mode === 'effective_date' ? `${fmt(p.pending.effective_date)} થી` : 'હાજર થવાના બાકી'}</span>` : '-'}</td><td>${canEdit() && !p.pending && html`<a class="btn sec" href="#/order-edit/new?position=${p.id}">ભરો</a>`}</td></tr>` });
+  await listPage(m, { base: 'vacancies', q, title: 'વેકન્સી', sub: 'જ્યાં હાલ કોઈ અધિકારી નથી તેવી જગ્યાઓ', actions: canExport() && html`<button class="sec" data-csv>CSV ડાઉનલોડ</button>`, filters: html`${posFilters(q)}${sel('વિભાગ', 'department', S.meta.departments, q)}${sel('કેડર / એક્સ-કેડર', 'post_type', POST_TYPES.map((x) => x[0]), q)}`, none: 'આ ફિલ્ટર પ્રમાણે કોઈ જગ્યા ખાલી નથી.',
+    load: (qs) => api(`/positions?state=vacant&${qs}`), cols: ['પદ', 'સ્થાન', 'ખાલી ક્યારથી', 'વધારાનો હવાલો', 'આવનાર', ''],
+    row: (p) => html`<tr><td><a class="main" href="#/position/${p.id}">${p.designation}</a><span class="soft">${p.code}${p.post_type && ` · ${p.post_type}`}</span></td><td>${p.place}<span class="soft">${p.office}</span></td><td data-l="ખાલી ક્યારથી">${p.vacant_since ? html`<span class="nowrap">${fmt(p.vacant_since)}</span>` : ''}<span class="soft" data-raw>${p.vacancy_reason || p.last_officer || (p.vacant_since ? '' : '-')}</span></td><td data-l="વધારાનો હવાલો">${p.charge ? html`<span data-raw>${p.charge.name}</span>` : '-'}</td><td data-l="આવનાર">${p.pending ? html`<a href="#/order/${p.pending.id}">${p.pending.officer}</a><span class="soft">${p.pending.status === 'submitted' ? 'ચકાસણી બાકી' : p.pending.mode === 'effective_date' ? `${fmt(p.pending.effective_date)} થી` : 'હાજર થવાના બાકી'}</span>` : '-'}</td><td>${canEdit() && !p.pending && html`<a class="btn sec" href="#/order-edit/new?position=${p.id}">ભરો</a>`}</td></tr>` });
   $('[data-csv]', m)?.addEventListener('click', () => tryDo(() => save(`/positions.csv?state=vacant&${m.dataset.qs}`)));
 }
 const withOld = (l, v) => (v && !l.includes(v) ? [v, ...l] : l);
 async function positionForm(p, dist = '') {
   const hq = (d) => DISTRICTS.find((x) => x.gu === d)?.hq ?? '', off = (t) => Object.values(STANDARD).find((k) => k[0] === t)?.[2] ?? '';
-  const r = await modal({ title: p ? 'જગ્યાની માહિતી સુધારો' : 'નવી જગ્યા', body: html`<div class="grid">${field('જગ્યા કોડ', 'code', p?.code, p ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}<label>પદ<select name="designation" required>${opts(withOld(S.meta.types.map((t) => t.gu), p?.designation), p?.designation, 'પસંદ કરો')}</select></label>${field('કચેરી', 'office', p?.office, { req: 1, list: 'dl-offices' })}${field('સ્થળ', 'place', p?.place ?? hq(dist), { req: 1, list: 'dl-places' })}<label>જિલ્લો<select name="district" required>${opts(withOld(S.meta.district_list, p?.district), p?.district ?? dist, 'પસંદ કરો')}</select></label>${field('સંવર્ગ', 'cadre', p?.cadre, { list: 'dl-cadres' })}${field('નોંધ', 'remarks', p?.remarks, { area: 1, full: 1 })}${p && html`<label class="check full"><input type="checkbox" name="active" value="1" ${p.active ? html`checked` : ''}>જગ્યા ચાલુ છે</label>`}</div>${datalists()}`,
+  const r = await modal({ title: p ? 'જગ્યાની માહિતી સુધારો' : 'નવી જગ્યા', body: html`<div class="grid">${field('જગ્યા કોડ', 'code', p?.code, p ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}<label>પદ<select name="designation" required>${opts(withOld(S.meta.types.map((t) => t.gu), p?.designation), p?.designation, 'પસંદ કરો')}</select></label>${field('કચેરી', 'office', p?.office, { req: 1, list: 'dl-offices' })}${field('સ્થળ', 'place', p?.place ?? hq(dist), { req: 1, list: 'dl-places' })}<label>જિલ્લો<select name="district" required>${opts(withOld(S.meta.district_list, p?.district), p?.district ?? dist, 'પસંદ કરો')}</select></label><label>વિભાગ <span class="opt">(વૈકલ્પિક)</span><select name="department">${opts(withOld(S.meta.departments, p?.department), p?.department, 'પસંદ કરો')}</select></label><label>કેડર / એક્સ-કેડર <span class="opt">(વૈકલ્પિક)</span><select name="post_type">${opts(withOld(POST_TYPES.map((x) => x[0]), p?.post_type), p?.post_type, 'પસંદ કરો')}</select></label>${field('સંવર્ગ', 'cadre', p?.cadre, { list: 'dl-cadres' })}${!p?.officer_id && field('ખાલી રહેવાનું કારણ', 'vacancy_reason', p?.vacancy_reason, { area: 1, full: 1 })}${field('નોંધ', 'remarks', p?.remarks, { area: 1, full: 1 })}${p && html`<label class="check full"><input type="checkbox" name="active" value="1" ${p.active ? html`checked` : ''}>જગ્યા ચાલુ છે</label>`}</div>${datalists()}`,
     // નવી જગ્યામાં મુખ્ય મથક અને કચેરી આપમેળે ભરો, જો જાતે કંઈ ન લખ્યું હોય
     ready: (d) => { if (p) return; const link = (from, to, f) => { const a = $(`[name=${from}]`, d), b = $(`[name=${to}]`, d); let auto = b.value; a.addEventListener('change', () => { if (b.value === auto) b.value = auto = f(a.value); }); }; link('district', 'place', hq); link('designation', 'office', off); },
     onSave: (d) => (p ? api(`/positions/${p.id}`, { ...d, active: !!d.active, version: p.version }, 'PUT') : api('/positions', d)) });
@@ -307,11 +403,17 @@ async function positionForm(p, dist = '') {
 async function position(m, id) {
   const p = await api(`/positions/${id}`);
   m.innerHTML = html`${head(p.designation, `${p.office}, ${p.place}, ${p.district}`, canEdit() && html`<button class="sec" data-e>માહિતી સુધારો</button>${isAdmin() && p.active ? html`<button class="sec" data-chg="${p.id}">અધિકારી બદલો</button>` : ''}${!p.officer_id && p.active && !p.pending ? html`<a class="btn" href="#/order-edit/new?position=${p.id}">આ જગ્યા ભરો</a>` : ''}`, ['#/positions', 'જગ્યાઓ'])}
-  <div class="cols"><div><section class="card"><h2>હાલના અધિકારી</h2>${p.officer_id ? html`<p style="margin:0"><a href="#/officer/${p.officer_id}"><b>${p.officer_name}</b></a> (${p.officer_code})<br><span class="soft">${fmt(p.since)} થી</span></p>` : html`<p style="margin:0">${p.active ? vac : html`<span class="tag">બંધ</span>`} <span class="soft">${p.vacant_since ? `${fmt(p.vacant_since)} થી` : ''}</span></p>`}${p.pending && html`<p class="hint">આવનાર: <b>${p.pending.officer}</b>, <a href="#/order/${p.pending.id}">ઓર્ડર ${p.pending.number}</a></p>`}</section>
+  <div class="cols"><div><section class="card"><h2>હાલના અધિકારી</h2>${p.officer_id ? html`<p style="margin:0"><a href="#/officer/${p.officer_id}"><b>${p.officer_name}</b></a> (${p.officer_code})<br><span class="soft">${fmt(p.since)} થી</span></p>` : html`<p style="margin:0">${p.active ? vac : html`<span class="tag">બંધ</span>`} <span class="soft">${p.vacant_since ? `${fmt(p.vacant_since)} થી` : ''}</span></p>`}${p.pending && html`<p class="hint">આવનાર: <b>${p.pending.officer}</b>, <a href="#/order/${p.pending.id}">ઓર્ડર ${p.pending.number}</a></p>`}${p.vacancy_reason && html`<p style="margin:.8rem 0 0"><span class="soft">ખાલી રહેવાનું કારણ</span><br><span data-raw>${p.vacancy_reason}</span></p>`}</section>
+  ${!p.officer_id && p.active ? html`<section class="card"><h2>વધારાનો હવાલો</h2>${p.charge ? html`<p>${p.charge.officer_id ? html`<a href="#/officer/${p.charge.officer_id}"><b>${p.charge.name}</b></a>` : html`<b data-raw>${p.charge.name}</b>`}${p.charge.start_date && html`<br><span class="soft">${fmt(p.charge.start_date)} થી</span>`}${p.charge.order_ref && html`<br><span class="small soft" data-raw>${p.charge.order_ref}</span>`}</p>` : html`<p class="soft">હવાલો કોઈ પાસે નથી.</p>`}${canEdit() && html`<div class="actions" style="justify-content:flex-start"><button class="sec" data-give>${p.charge ? 'હવાલો બદલો' : 'હવાલો સોંપો'}</button>${p.charge && html`<button class="sec" data-end>હવાલો પૂરો કરો</button>`}</div>`}</section>` : ''}
   <section class="card"><h2>આ જગ્યાનો ઇતિહાસ</h2>${p.history.length ? html`<ol class="time">${p.history.map((h) => html`<li class="${h.end_date ? '' : 'now'}"><a href="#/officer/${h.officer_id}"><b>${h.name}</b></a><br><span class="small soft">${fmt(h.start_date)} થી ${h.end_date ? fmt(h.end_date) : 'આજ સુધી'}${h.end_reason && ` · ${h.end_reason}`}</span></li>`)}</ol>` : html`<p class="soft" style="margin:0">હજી કોઈ અધિકારી મુકાયા નથી.</p>`}</section></div>
-  <div><section class="card"><h2>વિગતો</h2><dl><dt>કોડ</dt><dd>${p.code}</dd><dt>સંવર્ગ</dt><dd>${p.cadre || '-'}</dd><dt>કચેરી</dt><dd>${p.office}</dd><dt>સ્થળ</dt><dd>${p.place}</dd><dt>જિલ્લો</dt><dd>${p.district}</dd>${p.remarks && html`<dt>નોંધ</dt><dd>${p.remarks}</dd>`}</dl></section></div></div>`;
+  <div><section class="card"><h2>વિગતો</h2><dl><dt>કોડ</dt><dd>${p.code}</dd><dt>વિભાગ</dt><dd>${p.department || '-'}</dd><dt>કેડર / એક્સ-કેડર</dt><dd>${p.post_type || '-'}</dd><dt>સંવર્ગ</dt><dd>${p.cadre || '-'}</dd><dt>કચેરી</dt><dd>${p.office}</dd><dt>સ્થળ</dt><dd>${p.place}</dd><dt>જિલ્લો</dt><dd>${p.district}</dd>${p.remarks && html`<dt>નોંધ</dt><dd>${p.remarks}</dd>`}</dl></section></div></div>`;
   bindChange(m, [p]);
   $('[data-e]', m)?.addEventListener('click', async () => { if (await positionForm(p)) route(); });
+  $('[data-end]', m)?.addEventListener('click', async () => { if (await modal({ title: 'હવાલો પૂરો કરવો છે?', ok: 'હવાલો પૂરો કરો', body: html`<p><b>${p.charge.name}</b></p>`, onSave: () => api(`/positions/${p.id}/charge`, undefined, 'DELETE') })) { toast('હવાલો પૂરો થયો'); route(); } });
+  $('[data-give]', m)?.addEventListener('click', async () => {
+    const items = (await api('/officers?status=active&size=1000')).rows.map((f) => ({ id: f.id, label: f.name, sub: f.designation ? `${f.designation}, ${f.office}` : f.code }));
+    if (await modal({ title: 'વધારાનો હવાલો સોંપો', body: html`<div class="grid"><label class="full">અધિકારી<div data-off></div></label>${field('અથવા યાદી બહારના અધિકારીનું નામ અને હોદ્દો', 'holder', '', { full: 1 })}${field('હવાલાનો હુકમ', 'order_ref', '', { ph: 'હુકમ નંબર' })}${field('હવાલો ક્યારથી', 'start_date', S.today, { type: 'date' })}</div>`, ready: (d) => combo($('[data-off]', d), { items, name: 'officer_id', label: 'અધિકારી', placeholder: 'નામ અથવા પદ લખો' }), onSave: (d) => api(`/positions/${p.id}/charge`, d) })) { toast('હવાલો સોંપાયો'); route(); }
+  });
 }
 
 /* ---------- ઓર્ડર ---------- */
@@ -484,7 +586,7 @@ async function reports(m) {
  const ss=[seats,'seat post district place office cadre status name since','district place office post cadre status seat name','since']
  const sets={
   0:ps,1:ss,2:[seats.filter(x=>!x.occupied),...ss.slice(1)],
-  3:[people.filter((_,i)=>!off[i].position_id&&!off[i].designation&&off[i].status==='active'),...ps.slice(1)],
+  3:[people.filter((_,i)=>!off[i].position_id&&!off[i].designation&&off[i].status==='active'&&!off[i].away_reason),...ps.slice(1)],
   4:[moves,'number date code name from origin to destination released joined status','origin destination name from to status','date released joined'],
   5:[orders.map(o=>({number:o.number||o.id,subject:o.subject,date:o.order_date,effective:o.effective_date,items:o.items,status:gu?OSTAT[o.status]?.[0]:o.status})),'number subject date effective items status','status number','date effective'],
   6:[...ss,'district'],7:[...ss,'post'],
@@ -492,6 +594,6 @@ async function reports(m) {
  }
  if(isAdmin())sets[9]=[log.map(a=>({date:a.at,user:a.username,role:a.role,kind:a.entity,details:a.summary})),'date user role kind details','role user kind','date']
  if(canExport()&&people.some(p=>p.join))sets[10]=[...ps.slice(0,3),'join since']
- m.innerHTML=html`<h1 data-raw>${gu?'અહેવાલો':'Reports'}</h1><div data-reports></div>`
+ m.innerHTML=html`${head('તૈયાર યાદીઓ', '', '', canExport() && ['#/reports', 'રિપોર્ટ'])}<div data-reports></div>`
  reportUI($('[data-reports]',m),sets,gu,canExport())
 }

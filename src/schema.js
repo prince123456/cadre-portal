@@ -1,4 +1,4 @@
-import { DISTRICTS, MAIN_TYPE } from './gujarat.js';
+import { DISTRICTS, SINGLE_TYPES, TYPES, CADRES } from './gujarat.js';
 
 // દરેક માઇગ્રેશન એક જ વાર, ક્રમમાં ચાલે છે. જૂનું માઇગ્રેશન ક્યારેય ન બદલવું; નવું ઉમેરવું.
 export const MIGRATIONS = [`
@@ -99,12 +99,43 @@ CREATE TABLE direct_moves (
 );
 CREATE INDEX direct_grp ON direct_moves(grp);
 INSERT INTO terms (kind,gu,en,tile) VALUES ${DISTRICTS.map((d) => `('district','${d.gu}','${d.en}','${d.tile}')`).join(',')};
-INSERT INTO terms (kind,gu,en,single) VALUES ('type','${MAIN_TYPE.gu}','${MAIN_TYPE.en}',1);
+INSERT INTO terms (kind,gu,en,single) VALUES ('type','અધિક કલેક્ટર','Additional Collector',1);
 INSERT OR IGNORE INTO terms (kind,gu) SELECT DISTINCT 'type', designation FROM positions;
 INSERT OR IGNORE INTO terms (kind,gu) SELECT DISTINCT 'district', district FROM positions;
 INSERT OR IGNORE INTO terms (kind,gu) SELECT DISTINCT 'office', office FROM positions;
 INSERT OR IGNORE INTO terms (kind,gu) SELECT DISTINCT 'place', place FROM positions;
 INSERT OR IGNORE INTO terms (kind,gu) SELECT 'cadre', cadre FROM (SELECT cadre FROM positions UNION SELECT cadre FROM officers) WHERE cadre <> '';
+`, `
+-- સાચી કેડર યાદી માટેનાં ખાનાં: સ્કેલ, લાયકાત, વતન, નિવૃત્તિ, કેડર / એક્સ-કેડર, ખાલી રહેવાનું કારણ અને વધારાનો હવાલો.
+ALTER TABLE officers ADD COLUMN qualification TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN native TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN scale_date TEXT;
+ALTER TABLE officers ADD COLUMN deemed_date TEXT;
+ALTER TABLE officers ADD COLUMN retire_on TEXT;
+ALTER TABLE officers ADD COLUMN away_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN away_since TEXT;
+ALTER TABLE positions ADD COLUMN department TEXT NOT NULL DEFAULT '';
+ALTER TABLE positions ADD COLUMN post_type TEXT NOT NULL DEFAULT '';
+ALTER TABLE positions ADD COLUMN vacancy_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE terms ADD COLUMN sanctioned INTEGER NOT NULL DEFAULT 0;
+-- ખાલી જગ્યાનો વધારાનો હવાલો. હવાલો સંભાળનાર યાદી બહારના પણ હોઈ શકે (IAS, જુનિયર સ્કેલ), ત્યારે માત્ર holder.
+CREATE TABLE charges (
+  id INTEGER PRIMARY KEY, position_id INTEGER NOT NULL REFERENCES positions(id), officer_id INTEGER REFERENCES officers(id),
+  holder TEXT NOT NULL DEFAULT '', order_ref TEXT NOT NULL DEFAULT '', start_date TEXT, end_date TEXT, created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX one_open_charge ON charges(position_id) WHERE end_date IS NULL;
+CREATE INDEX charges_officer ON charges(officer_id);
+-- જગ્યા ભરાય અથવા હવાલો સંભાળનાર સેવામાં ન રહે ત્યારે હવાલો આપમેળે પૂરો
+CREATE TRIGGER posting_ends_charge AFTER INSERT ON postings WHEN NEW.end_date IS NULL BEGIN
+  UPDATE charges SET end_date = MAX(NEW.start_date, COALESCE(start_date, NEW.start_date)) WHERE position_id = NEW.position_id AND end_date IS NULL;
+  UPDATE positions SET vacancy_reason = '' WHERE id = NEW.position_id AND vacancy_reason <> '';
+  UPDATE officers SET away_reason = '', away_since = NULL WHERE id = NEW.officer_id AND (away_reason <> '' OR away_since IS NOT NULL);
+END;
+CREATE TRIGGER leaving_ends_charge AFTER UPDATE OF status ON officers WHEN NEW.status <> 'active' BEGIN
+  UPDATE charges SET end_date = MAX(date('now','+330 minutes'), COALESCE(start_date, '')) WHERE officer_id = NEW.id AND end_date IS NULL;
+END;
+UPDATE terms SET single = 0 WHERE kind = 'type' AND gu = 'અધિક કલેક્ટર';
+${[...SINGLE_TYPES.map((t) => ['type', ...t, 1]), ...TYPES.map((t) => ['type', ...t, 0]), ...CADRES.map((t) => ['cadre', ...t, 0])].map(([k, gu, en, one]) => `INSERT INTO terms (kind,gu,en,single) VALUES ('${k}','${gu}','${en}',${one}) ON CONFLICT (kind,gu) DO UPDATE SET en = excluded.en WHERE terms.en = '';`).join('\n')}
 `];
 
 export function migrate(db) {

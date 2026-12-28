@@ -2,7 +2,7 @@
 import { parse } from 'acorn';
 import { readFileSync } from 'node:fs';
 const GU = /[\u0A80-\u0AFF]/;
-const FILES = ['web/app.js', 'web/lib.js', 'web/views.js', 'src/api.js', 'src/orders.js', 'src/util.js', 'src/auth.js', 'src/docs/fields.js', 'src/docs/upload.js', 'src/docs/engine.js', 'src/docs/textdoc.js', 'src/csv.js'];
+const FILES = ['web/app.js', 'web/lib.js', 'web/views.js', 'web/xlsx-read.js', 'src/api.js', 'src/orders.js', 'src/util.js', 'src/auth.js', 'src/docs/fields.js', 'src/docs/upload.js', 'src/docs/engine.js', 'src/docs/textdoc.js', 'src/csv.js', 'src/reports.js', 'src/backup.js'];
 export function keys(root = new URL('..', import.meta.url)) {
   const out = new Map();
   for (const f of FILES) {

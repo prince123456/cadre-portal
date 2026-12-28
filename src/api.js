@@ -9,8 +9,11 @@ import { extractText } from './docs/engine.js';
 import { readUpload, MIME } from './docs/upload.js';
 import { DEFAULT_TEMPLATE } from './docs/textdoc.js';
 import { parseCsv, toCsv, IMPORT_COLUMNS } from './csv.js';
-import { loadDemo } from './demo.js';
-import { DISTRICTS, STANDARD } from './gujarat.js';
+import { reports, RETIRE } from './reports.js';
+import * as B from './backup.js';
+import { toXlsx } from './xlsx.js';
+import { EN as DICT } from '../web/en.js';
+import { DISTRICTS, STANDARD, DEPARTMENTS, POST_TYPES } from './gujarat.js';
 
 export const ROLES = ['admin', 'operator', 'approver', 'viewer'];
 const EDIT = ['admin', 'operator'];
@@ -42,7 +45,8 @@ export function createApi({ db, config, getIp }) {
   });
   app.notFound((c) => c.json({ error: 'મળ્યું નથી' }, 404));
   app.use('*', async (c, next) => { await next(); c.header('Cache-Control', 'no-store'); c.header('X-Content-Type-Options', 'nosniff'); });
-  app.use('*', bodyLimit({ maxSize: MAX_FILE + 300_000, onError: () => { throw new AppError(413, 'ફાઇલ 5 MB થી નાની રાખો'); } }));
+  const big = bodyLimit({ maxSize: 40 * 1024 * 1024, onError: () => { throw new AppError(413, 'બેકઅપની માહિતી ઘણી મોટી છે'); } }), small = bodyLimit({ maxSize: MAX_FILE + 300_000, onError: () => { throw new AppError(413, 'ફાઇલ 5 MB થી નાની રાખો'); } });
+  app.use('*', (c, next) => (c.req.path === '/api/restore' ? big : small)(c, next));
   // CSRF: કસ્ટમ હેડર + Origin + SameSite=Strict
   app.use('*', async (c, next) => {
     if (!['GET', 'HEAD'].includes(c.req.method)) {
@@ -56,8 +60,7 @@ export function createApi({ db, config, getIp }) {
 
   // ---------- જાહેર: સ્થિતિ, પ્રથમ સેટઅપ, લોગિન ----------
   const noUsers = () => !db.get('SELECT 1 FROM users LIMIT 1');
-  const isDemo = () => !!db.get("SELECT 1 FROM settings WHERE key = 'demo'");
-  app.get('/status', (c) => c.json({ needs_setup: noUsers(), demo: isDemo() }));
+  app.get('/status', (c) => c.json({ needs_setup: noUsers() }));
   app.post('/setup', async (c) => {
     const b = await body(c), ip = getIp(c);
     if (!noUsers()) throw new AppError(409, 'સેટઅપ થઈ ચૂક્યું છે');
@@ -66,21 +69,14 @@ export function createApi({ db, config, getIp }) {
     const username = userName(b.username), name = str(b.name, 'નામ', { req: true, max: 100 });
     A.checkPasswordRules(b.password, username);
     const h = await A.hashPassword(b.password);
-    const demoUsers = [];
-    if (b.demo) for (const [un, nm, r] of [['operator', 'ડેમો ઓપરેટર', 'operator'], ['approver', 'ડેમો મંજૂરકર્તા', 'approver'], ['viewer', 'ડેમો દર્શક', 'viewer']]) {
-      if (un === username.toLowerCase()) throw bad('એડમિન માટે બીજું યુઝરનેમ રાખો');
-      const pw = A.randomPassword(); demoUsers.push({ username: un, name: nm, role: r, password: pw, hash: await A.hashPassword(pw) });
-    }
     db.tx(() => {
       if (!noUsers()) throw new AppError(409, 'સેટઅપ થઈ ચૂક્યું છે');
       const add = (u, n, r, hash) => db.insert('INSERT INTO users (username,name,role,pw_hash,created_at) VALUES (?,?,?,?,?)', u, n, r, hash, nowIso());
       const adminId = add(username, name, 'admin', h);
-      for (const u of demoUsers) u.id = add(u.username, u.name, u.role, u.hash);
       db.run('INSERT INTO templates (name,kind,body,created_at) VALUES (?,?,?,?)', 'સામાન્ય બદલી હુકમ (કોષ્ટક)', 'text', DEFAULT_TEMPLATE, nowIso());
-      log({ id: adminId, username, role: 'admin' }, ip, 'setup', 'system', null, b.demo ? 'પોર્ટલ ડેમો માહિતી સાથે શરૂ કર્યું' : 'પોર્ટલ શરૂ કર્યું');
-      if (b.demo) loadDemo(db, { operator: demoUsers[0].id, approver: demoUsers[1].id });
+      log({ id: adminId, username, role: 'admin' }, ip, 'setup', 'system', null, 'પોર્ટલ શરૂ કર્યું');
     });
-    return c.json({ ok: true, demo_users: demoUsers.map(({ hash, id: _, ...u }) => u) });
+    return c.json({ ok: true });
   });
   const userName = (v) => { const s = str(v, 'યુઝરનેમ', { req: true, max: 40 }); if (!/^[A-Za-z0-9._-]{3,40}$/.test(s)) throw bad('યુઝરનેમમાં 3 થી 40 અંગ્રેજી અક્ષર, અંક અથવા . _ - વાપરો'); return s; };
 
@@ -101,14 +97,14 @@ export function createApi({ db, config, getIp }) {
 
   const meta = () => {
     const col = (t, f) => db.all(`SELECT DISTINCT ${f} AS v FROM ${t} WHERE ${f} <> '' ORDER BY ${f}`).map((r) => r.v);
-    return { designations: col('positions', 'designation'), offices: col('positions', 'office'), districts: col('positions', 'district'), places: col('positions', 'place'), cadres: [...new Set([...col('officers', 'cadre'), ...col('positions', 'cadre')])].sort(), fields: FIELDS,
+    return { designations: col('positions', 'designation'), offices: col('positions', 'office'), districts: col('positions', 'district'), places: col('positions', 'place'), cadres: [...new Set([...col('officers', 'cadre'), ...col('positions', 'cadre')])].sort(), fields: FIELDS, departments: [...new Set([...DEPARTMENTS.map((d) => d[0]), ...col('positions', 'department')])],
       types: db.all("SELECT gu, en, single FROM terms WHERE kind = 'type' AND active = 1 ORDER BY single DESC, gu"), district_list: db.all("SELECT gu, en, tile FROM terms WHERE kind = 'district' AND active = 1 ORDER BY gu").map((d) => d.gu),
-      en: Object.fromEntries([...db.all("SELECT name AS gu, name_en AS en FROM officers WHERE name_en <> '' ORDER BY id DESC"), ...db.all("SELECT gu, en FROM terms WHERE en <> ''")].map((r) => [r.gu, r.en])) };
+      en: Object.fromEntries([...DEPARTMENTS.map(([gu, en]) => ({ gu, en })), ...db.all("SELECT name AS gu, name_en AS en FROM officers WHERE name_en <> '' ORDER BY id DESC"), ...db.all("SELECT gu, en FROM terms WHERE en <> ''")].map((r) => [r.gu, r.en])) };
   };
   // પોર્ટલ ખૂલતી વખતે જરૂરી બધું એક જ વિનંતીમાં, જેથી ધીમા નેટવર્ક પર રાહ ઓછી થાય
   app.get('/boot', (c) => {
     const needs_setup = noUsers(), u = needs_setup ? null : A.readSession(db, getCookie(c, COOKIE));
-    return c.json({ needs_setup, demo: isDemo(), user: u ?? null, today: todayIST(), meta: u && !u.must_change ? meta() : null });
+    return c.json({ needs_setup, backup_due: u?.role === 'admin' && !u.must_change && B.backupDue(db), user: u ?? null, today: todayIST(), meta: u && !u.must_change ? meta() : null });
   });
 
   // ---------- અહીંથી આગળ લોગિન ફરજિયાત ----------
@@ -141,7 +137,7 @@ export function createApi({ db, config, getIp }) {
   const PENDING = (col) => `(SELECT json_object('id', o.id, 'number', o.number, 'status', o.status, 'mode', o.mode, 'effective_date', o.effective_date, 'relieved_on', i.relieved_on, 'officer', pf.name, 'to_label', pt.designation || ', ' || pt.place)
       FROM order_items i JOIN orders o ON o.id = i.order_id JOIN officers pf ON pf.id = i.officer_id LEFT JOIN positions pt ON pt.id = i.to_position_id
       WHERE ${col} AND o.status IN ('submitted','approved') AND ${O.OPEN} LIMIT 1)`;
-  const unpack = (r) => ({ ...r, pending: r.pending ? JSON.parse(r.pending) : null });
+  const unpack = (r) => ({ ...r, pending: r.pending ? JSON.parse(r.pending) : null, ...(r.charge && { charge: JSON.parse(r.charge) }) });
   const hideDraft = (c, r) => { if (c.get('user').role === 'viewer' && r.pending?.status === 'submitted') r.pending = null; return r; };
   app.get('/dashboard', (c) => {
     const n = (sql, ...p) => db.get(sql, ...p).n, u = c.get('user');
@@ -150,7 +146,10 @@ export function createApi({ db, config, getIp }) {
       officers: n("SELECT COUNT(*) n FROM officers WHERE status = 'active'"),
       positions: n('SELECT COUNT(*) n FROM positions WHERE active = 1'),
       filled: n('SELECT COUNT(*) n FROM postings WHERE end_date IS NULL'),
-      waiting: n("SELECT COUNT(*) n FROM officers f WHERE status = 'active' AND NOT EXISTS (SELECT 1 FROM postings c WHERE c.officer_id = f.id AND c.end_date IS NULL)"),
+      scales: db.all("SELECT t.gu AS cadre, t.sanctioned, (SELECT COUNT(*) FROM officers f WHERE f.cadre = t.gu AND f.status IN ('active','deputation')) AS filled FROM terms t WHERE t.kind = 'cadre' AND t.sanctioned > 0 ORDER BY t.sanctioned"),
+      retiring: u.role === 'viewer' ? [] : db.all(`SELECT id, name, cadre, ${RETIRE('f')} AS retire FROM officers f WHERE status IN ('active','deputation') AND ${RETIRE('f')} <= date(?, '+6 months') ORDER BY 4 LIMIT 30`, todayIST()),
+      charges: n('SELECT COUNT(*) n FROM charges WHERE end_date IS NULL'),
+      waiting: n("SELECT COUNT(*) n FROM officers f WHERE status = 'active' AND away_reason = '' AND NOT EXISTS (SELECT 1 FROM postings c WHERE c.officer_id = f.id AND c.end_date IS NULL)"),
       districts: db.all(`SELECT p.district, COUNT(*) AS total, COUNT(c.id) AS filled FROM positions p ${cur} WHERE p.active = 1 GROUP BY p.district ORDER BY COUNT(*) - COUNT(c.id) DESC, p.district`),
       designations: db.all(`SELECT p.designation, COUNT(*) AS total, COUNT(c.id) AS filled FROM positions p ${cur} WHERE p.active = 1 GROUP BY p.designation ORDER BY COUNT(*) DESC, p.designation`),
       vacancies: db.all(`SELECT p.id, p.designation, p.office, p.place, p.district, (SELECT MAX(end_date) FROM postings x WHERE x.position_id = p.id) AS since, ${PENDING('i.to_position_id = p.id')} AS pending
@@ -173,7 +172,7 @@ export function createApi({ db, config, getIp }) {
     return { w, p };
   }
   const page = (q) => { const size = Math.min(Math.max(parseInt(q.size) || 25, 1), 1000), n = Math.max(parseInt(q.page) || 1, 1); return { size, n, off: (n - 1) * size }; };
-  const hidePii = (u, r) => { if (u.role === 'viewer') { r.phone = r.phone && '••••••'; r.email = r.email && '••••••'; r.dob = null; r.remarks = ''; r.private = true; } return r; };
+  const hidePii = (u, r) => { if (u.role === 'viewer') { r.phone = r.phone && '••••••'; r.email = r.email && '••••••'; r.dob = null; r.retire_on = null; r.retire = null; r.native = ''; r.remarks = ''; r.private = true; } return r; };
 
   const EN = (kind, col) => `COALESCE((SELECT en FROM terms WHERE kind = '${kind}' AND gu = ${col}),'')`;
   const EN_POS = [EN('type', 'p.designation'), EN('district', 'p.district'), EN('place', 'p.place'), EN('office', 'p.office')];
@@ -183,7 +182,7 @@ export function createApi({ db, config, getIp }) {
   function officerList(q, pg) {
     const { w, p } = filters(q, { search: ['f.name', 'f.name_en', 'f.code', 'p.designation', 'p.office', 'p.place', 'p.district', ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'f.cadre', status: 'f.status' } });
     if (q.posting === 'posted') w.push('c.id IS NOT NULL');
-    if (q.posting === 'waiting') w.push("c.id IS NULL AND f.status = 'active'");
+    if (q.posting === 'waiting') w.push("c.id IS NULL AND f.status = 'active' AND f.away_reason = ''");
     const where = w.length ? `WHERE ${w.join(' AND ')}` : '';
     return {
       total: db.get(`SELECT COUNT(*) n ${OFF_FROM} ${where}`, ...p).n,
@@ -203,12 +202,15 @@ export function createApi({ db, config, getIp }) {
     f.history = db.all(`SELECT c.*, p.designation, p.office, p.place, p.district, o.number AS order_number, e.number AS end_order_number FROM postings c JOIN positions p ON p.id = c.position_id
       LEFT JOIN orders o ON o.id = c.start_order_id LEFT JOIN orders e ON e.id = c.end_order_id WHERE c.officer_id = ? ORDER BY c.start_date DESC, c.id DESC`, f.id);
     f.current = f.history.find((h) => !h.end_date) ?? null;
+    f.retire = db.get(`SELECT ${RETIRE('f')} AS d FROM officers f WHERE id = ?`, f.id).d;
+    f.charges = db.all('SELECT h.id, h.position_id, h.order_ref, h.start_date, p.designation, p.office, p.place FROM charges h JOIN positions p ON p.id = h.position_id WHERE h.officer_id = ? AND h.end_date IS NULL ORDER BY h.start_date', f.id);
     f.pending = unpack(db.get(`SELECT ${PENDING('i.officer_id = f.id')} AS pending FROM officers f WHERE f.id = ?`, f.id)).pending;
     return c.json(hidePii(c.get('user'), hideDraft(c, f)));
   });
   const officerInput = (b) => {
     const o = { code: str(b.code, 'અધિકારી કોડ', { req: true, max: 30 }), name: str(b.name, 'નામ', { req: true, max: 120 }), name_en: str(b.name_en, 'અંગ્રેજી નામ', { max: 120 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }),
-      dob: date(b.dob, 'જન્મ તારીખ', { past: true }), joined_service: date(b.joined_service, 'સેવામાં જોડાયાની તારીખ', { past: true }), phone: str(b.phone, 'ફોન', { max: 20 }), email: str(b.email, 'ઇમેઇલ', { max: 120 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }) };
+      dob: date(b.dob, 'જન્મ તારીખ', { past: true }), joined_service: date(b.joined_service, 'સેવામાં જોડાયાની તારીખ', { past: true }), phone: str(b.phone, 'ફોન', { max: 20 }), email: str(b.email, 'ઇમેઇલ', { max: 120 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
+      qualification: str(b.qualification, 'લાયકાત', { max: 200 }), native: str(b.native, 'વતન', { max: 80 }), scale_date: date(b.scale_date, 'સ્કેલમાં નિમણૂકની તારીખ'), deemed_date: date(b.deemed_date, 'માની લીધેલી તારીખ (Deemed)'), retire_on: date(b.retire_on, 'નિવૃત્તિની તારીખ'), away_reason: str(b.away_reason, 'પોસ્ટિંગ વગર હોવાનું કારણ', { max: 300 }), away_since: date(b.away_since, 'પોસ્ટિંગ વગર ક્યારથી') };
     if (o.phone && !/^[+\d][\d\s-]{5,19}$/.test(o.phone)) throw bad('ફોન નંબર સાચો નથી');
     if (o.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)) throw bad('ઇમેઇલ સાચો નથી');
     if (o.dob && o.joined_service && o.joined_service <= o.dob) throw bad('સેવામાં જોડાયાની તારીખ જન્મ તારીખ પછીની હોવી જોઈએ');
@@ -282,9 +284,10 @@ export function createApi({ db, config, getIp }) {
   // ---------- પદ / જગ્યા ----------
   const POS_FROM = `FROM positions p LEFT JOIN postings c ON c.position_id = p.id AND c.end_date IS NULL LEFT JOIN officers f ON f.id = c.officer_id`;
   const POS_COLS = `p.*, f.id AS officer_id, f.name AS officer_name, f.code AS officer_code, c.start_date AS since, (SELECT MAX(end_date) FROM postings x WHERE x.position_id = p.id) AS vacant_since,
-    (SELECT g.name FROM postings x JOIN officers g ON g.id = x.officer_id WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_officer`;
+    (SELECT g.name FROM postings x JOIN officers g ON g.id = x.officer_id WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_officer,
+    (SELECT json_object('id', h.id, 'name', COALESCE(g.name, h.holder), 'officer_id', h.officer_id, 'order_ref', h.order_ref, 'start_date', h.start_date) FROM charges h LEFT JOIN officers g ON g.id = h.officer_id WHERE h.position_id = p.id AND h.end_date IS NULL) AS charge`;
   function positionList(q, pg) {
-    const { w, p } = filters(q, { search: ['p.designation', 'p.office', 'p.place', 'p.district', 'p.code', "COALESCE(f.name,'')", "COALESCE(f.name_en,'')", ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'p.cadre' } });
+    const { w, p } = filters(q, { search: ['p.designation', 'p.office', 'p.place', 'p.district', 'p.code', "COALESCE(f.name,'')", "COALESCE(f.name_en,'')", ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'p.cadre', department: 'p.department', post_type: 'p.post_type' } });
     w.push(q.state === 'closed' ? 'p.active = 0' : 'p.active = 1');
     if (q.state === 'vacant') w.push('c.id IS NULL');
     if (q.state === 'filled') w.push('c.id IS NOT NULL');
@@ -304,7 +307,21 @@ export function createApi({ db, config, getIp }) {
     p.history = db.all(`SELECT c.*, f.name, f.code, o.number AS order_number FROM postings c JOIN officers f ON f.id = c.officer_id LEFT JOIN orders o ON o.id = c.start_order_id WHERE c.position_id = ? ORDER BY c.start_date DESC, c.id DESC`, p.id);
     return c.json(hideDraft(c, p));
   });
-  const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { req: true, max: 150 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }) });
+  const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { req: true, max: 300 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
+    department: str(b.department, 'વિભાગ', { max: 120 }), post_type: str(b.post_type, 'કેડર / એક્સ-કેડર', { max: 20 }), vacancy_reason: str(b.vacancy_reason, 'ખાલી રહેવાનું કારણ', { max: 500, multi: true }) });
+  // વધારાનો હવાલો: યાદીના અધિકારી પાસે, અથવા યાદી બહારના અધિકારીનું નામ લખીને
+  function setCharge(c, p, b) {
+    const oid = optId(b.officer_id, 'અધિકારી'), holder = oid ? '' : str(b.holder, 'હવાલો સંભાળનાર', { req: true, max: 300 }), start = date(b.start_date, 'હવાલો ક્યારથી'), name = oid ? officerOf(oid).name : holder;
+    if (!p.active || p.officer_id) throw new AppError(409, 'વધારાનો હવાલો માત્ર ખાલી જગ્યાનો હોય');
+    if (p.charge) db.run('UPDATE charges SET end_date = ? WHERE id = ?', todayIST(), p.charge.id);
+    db.run('INSERT INTO charges (position_id,officer_id,holder,order_ref,start_date,created_at) VALUES (?,?,?,?,?,?)', p.id, oid, holder, str(b.order_ref, 'હવાલાનો હુકમ', { max: 300 }), start, nowIso());
+    audit(c, 'update', 'position', p.id, `વધારાનો હવાલો સોંપ્યો: ${postLabel(p)}, ${name}`);
+  }
+  app.post('/positions/:id/charge', role(...EDIT), async (c) => { const b = await body(c); db.tx(() => setCharge(c, positionOf(id(c.req.param('id'))), b)); return c.json({ ok: true }); });
+  app.delete('/positions/:id/charge', role(...EDIT), (c) => {
+    db.tx(() => { const p = positionOf(id(c.req.param('id'))); if (!p.charge) throw new AppError(409, 'આ જગ્યાનો વધારાનો હવાલો કોઈ પાસે નથી'); db.run('UPDATE charges SET end_date = ? WHERE id = ?', todayIST(), p.charge.id); audit(c, 'update', 'position', p.id, `વધારાનો હવાલો પૂરો કર્યો: ${postLabel(p)}, ${p.charge.name}`); });
+    return c.json({ ok: true });
+  });
   app.post('/positions', role(...EDIT), async (c) => {
     const o = positionInput(withCode(await body(c), 'positions', 'P-'));
     return c.json({ id: db.tx(() => { const n = newPosition(o); audit(c, 'create', 'position', n, `જગ્યા ઉમેરી: ${postLabel(o)}`, o); return n; }) }, 201);
@@ -313,10 +330,10 @@ export function createApi({ db, config, getIp }) {
   app.post('/positions/bulk', role(...EDIT), async (c) => {
     const b = await body(c), all = db.all("SELECT gu FROM terms WHERE kind = 'district' AND active = 1 ORDER BY gu").map((d) => d.gu), one = str(b.district, 'જિલ્લો', { max: 80 });
     if (one && !all.includes(one)) throw bad('જિલ્લો યાદીમાં નથી');
-    if (!Array.isArray(b.items) || b.items.length > 100) throw bad('ખોટી વિનંતી');
+    if (!Array.isArray(b.items) || b.items.length > 400) throw bad('ખોટી વિનંતી');
     const items = b.items.map((x) => {
       const count = Number(x?.count ?? 0); if (!Number.isInteger(count) || count < 0 || count > 50) throw bad('દરેક પદ માટે સંખ્યા 0 થી 50 રાખો');
-      return count ? { count, designation: str(x.designation, 'પદ', { req: true, max: 120 }), en: str(x.en, 'અંગ્રેજી નામ', { max: 150 }), office: str(x.office, 'કચેરી', { req: true, max: 150 }) } : null;
+      return count ? { count, designation: str(x.designation, 'પદ', { req: true, max: 120 }), en: str(x.en, 'અંગ્રેજી નામ', { max: 150 }), office: str(x.office, `${x.designation}: કચેરી`, { req: true, max: 300 }) } : null;
     }).filter(Boolean), list = one ? [one] : all;
     if (!items.length) throw bad('ઓછામાં ઓછી એક જગ્યાની સંખ્યા લખો');
     if (items.reduce((n, x) => n + x.count, 0) * list.length > 2000) throw bad('એકસાથે 2000 થી વધુ જગ્યા ઉમેરી ન શકાય');
@@ -336,28 +353,24 @@ export function createApi({ db, config, getIp }) {
     });
     return c.json(r, 201);
   });
-  // ખાલી પોર્ટલમાં કલ્પિત માહિતી ભરો, અને પછી તે કાઢીને ફરી ખાલી કરો
-  app.post('/demo', role('admin'), (c) => {
+  // ભૂલથી ઉમેરાયેલી નોંધ કાઢો. જેનો ઇતિહાસ બની ગયો હોય તે ન કાઢી શકાય.
+  app.delete('/officers/:id', role('admin'), (c) => {
     db.tx(() => {
-      if (['positions', 'officers', 'orders'].some((t) => db.get(`SELECT 1 FROM ${t} LIMIT 1`)) || isDemo()) throw new AppError(409, 'પોર્ટલમાં પહેલેથી માહિતી છે, તેથી કલ્પિત માહિતી ઉમેરી ન શકાય');
-      const u = c.get('user').id; loadDemo(db, { operator: u, approver: u }); audit(c, 'setup', 'system', null, 'કલ્પિત માહિતી ભરી');
-    });
-    return c.json({ ok: true }, 201);
-  });
-  app.post('/demo/clear', role('admin'), async (c) => {
-    const b = await body(c), u = c.get('user'), ip = getIp(c), key = `pw:${u.username}`;
-    if (!isDemo()) throw new AppError(409, 'પોર્ટલમાં કલ્પિત માહિતી નથી');
-    A.assertNotThrottled(db, key, ip);
-    if (typeof b.password !== 'string' || !(await A.verifyPassword(b.password.slice(0, 200), db.get('SELECT pw_hash FROM users WHERE id = ?', u.id).pw_hash))) { A.noteFailure(db, key, ip); throw bad('પાસવર્ડ ખોટો છે'); }
-    db.tx(() => {
-      if (!isDemo()) throw new AppError(409, 'પોર્ટલમાં કલ્પિત માહિતી નથી');
-      for (const t of ['order_items', 'direct_moves', 'postings', 'orders']) db.run(`DELETE FROM ${t}`);
-      const keep = '(SELECT file_id FROM templates WHERE file_id IS NOT NULL)'; db.run(`DELETE FROM file_chunks WHERE file_id NOT IN ${keep}`); db.run(`DELETE FROM files WHERE id NOT IN ${keep}`);
-      db.run('DELETE FROM positions'); db.run('DELETE FROM officers'); db.run("DELETE FROM terms WHERE kind IN ('office','place','cadre')"); db.run("DELETE FROM settings WHERE key = 'demo'");
-      audit(c, 'delete', 'system', null, 'કલ્પિત માહિતી કાઢીને પોર્ટલ ખાલી કર્યું');
+      const f = officerOf(id(c.req.param('id')));
+      if (db.get('SELECT 1 FROM order_items WHERE officer_id = ? UNION SELECT 1 FROM direct_moves WHERE officer_id = ?', f.id, f.id)) throw new AppError(409, 'આ અધિકારીની બદલી નોંધાયેલી છે, તેથી કાઢી ન શકાય. સેવાની સ્થિતિ બદલો.');
+      db.run('DELETE FROM charges WHERE officer_id = ?', f.id); db.run('DELETE FROM postings WHERE officer_id = ?', f.id); db.run('DELETE FROM officers WHERE id = ?', f.id); audit(c, 'delete', 'officer', f.id, `અધિકારી કાઢ્યા: ${f.name} (${f.code})`, f);
     });
     return c.json({ ok: true });
   });
+  app.delete('/positions/:id', role('admin'), (c) => {
+    db.tx(() => {
+      const p = positionOf(id(c.req.param('id')));
+      if (db.get('SELECT 1 FROM postings WHERE position_id = ? UNION SELECT 1 FROM order_items WHERE from_position_id = ? OR to_position_id = ? UNION SELECT 1 FROM direct_moves WHERE from_position_id = ? OR to_position_id = ?', p.id, p.id, p.id, p.id, p.id)) throw new AppError(409, 'આ જગ્યાએ અધિકારી છે અથવા હતા, તેથી કાઢી ન શકાય. તેને બંધ કરી શકો.');
+      db.run('DELETE FROM charges WHERE position_id = ?', p.id); db.run('DELETE FROM positions WHERE id = ?', p.id); audit(c, 'delete', 'position', p.id, `જગ્યા કાઢી: ${postLabel(p)} (${p.code})`);
+    });
+    return c.json({ ok: true });
+  });
+
   app.put('/positions/:id', role(...EDIT), async (c) => {
     const b = await body(c), p = positionOf(id(c.req.param('id'))), o = { ...positionInput(b), active: b.active === false || b.active === 0 ? 0 : 1 }, d = diff(p, o);
     db.tx(() => {
@@ -383,19 +396,20 @@ export function createApi({ db, config, getIp }) {
   const KIND_NAME = { type: 'પદ', district: 'જિલ્લો', office: 'કચેરી', place: 'સ્થળ', cadre: 'સંવર્ગ' };
   const termUsed = (t) => db.get(`SELECT COUNT(*) n FROM ${KINDS[t.kind][0]} WHERE ${KINDS[t.kind][1]} = ?`, t.gu).n + (t.kind === 'cadre' ? db.get('SELECT COUNT(*) n FROM positions WHERE cadre = ?', t.gu).n : 0);
   const termOf = (tid) => { const t = db.get('SELECT * FROM terms WHERE id = ?', tid); if (!t) throw new AppError(404, 'યાદીમાં આ નામ મળ્યું નથી'); return t; };
-  const termInput = (b, kind) => ({ gu: str(b.gu, 'ગુજરાતી નામ', { req: true, max: kind === 'office' ? 150 : 80 }), en: str(b.en, 'અંગ્રેજી નામ', { req: true, max: 150 }), active: b.active === false || b.active === 0 ? 0 : 1, single: kind === 'type' && b.single ? 1 : 0 });
+  const count = (v) => { const n = Number(v || 0); if (!Number.isInteger(n) || n < 0 || n > 100000) throw bad('મંજૂર જગ્યાની સંખ્યા સાચી લખો'); return n; };
+  const termInput = (b, kind) => ({ gu: str(b.gu, 'ગુજરાતી નામ', { req: true, max: kind === 'office' ? 300 : 120 }), en: str(b.en, 'અંગ્રેજી નામ', { req: true, max: 300 }), active: b.active === false || b.active === 0 ? 0 : 1, single: kind === 'type' && b.single ? 1 : 0, sanctioned: kind === 'cadre' ? count(b.sanctioned) : 0 });
   const sameTerm = (kind, gu, tid = 0) => { if (db.get('SELECT 1 FROM terms WHERE kind = ? AND gu = ? AND id <> ?', kind, gu, tid)) throw new AppError(409, 'આ નામ યાદીમાં પહેલેથી છે'); };
   app.get('/terms/:kind', role('admin'), (c) => { const k = oneOf(c.req.param('kind'), Object.keys(KINDS), 'યાદી'); return c.json({ rows: db.all('SELECT * FROM terms WHERE kind = ? ORDER BY active DESC, single DESC, gu', k).map((t) => ({ ...t, used: termUsed(t), vacant: k === 'type' || k === 'district' ? db.get(`SELECT COUNT(*) n FROM positions p WHERE p.active = 1 AND p.${KINDS[k][1]} = ? AND NOT EXISTS (SELECT 1 FROM postings x WHERE x.position_id = p.id AND x.end_date IS NULL)`, t.gu).n : null })) }); });
   app.post('/terms/:kind', role('admin'), async (c) => {
     const k = oneOf(c.req.param('kind'), Object.keys(KINDS), 'યાદી'), o = termInput(await body(c), k);
-    return c.json({ id: db.tx(() => { sameTerm(k, o.gu); const n = db.insert('INSERT INTO terms (kind,gu,en,active,single) VALUES (?,?,?,?,?)', k, o.gu, o.en, o.active, o.single); audit(c, 'create', 'term', n, `${KIND_NAME[k]} ઉમેર્યું: ${o.gu}`, o); return n; }) }, 201);
+    return c.json({ id: db.tx(() => { sameTerm(k, o.gu); const n = db.insert('INSERT INTO terms (kind,gu,en,active,single,sanctioned) VALUES (?,?,?,?,?,?)', k, o.gu, o.en, o.active, o.single, o.sanctioned); audit(c, 'create', 'term', n, `${KIND_NAME[k]} ઉમેર્યું: ${o.gu}`, o); return n; }) }, 201);
   });
   app.put('/terms/:id', role('admin'), async (c) => {
     const b = await body(c), t = termOf(id(c.req.param('id'))), o = termInput(b, t.kind), d = diff(t, o), [table, col] = KINDS[t.kind];
     db.tx(() => {
       sameTerm(t.kind, o.gu, t.id);
       if (o.single && !t.single) { const x = db.get('SELECT district FROM positions WHERE designation = ? AND active = 1 GROUP BY district HAVING COUNT(*) > 1', t.gu); if (x) throw new AppError(409, `${x.district} જિલ્લામાં આ પદની એકથી વધુ જગ્યા છે, તેથી આ નિયમ ચાલુ ન થઈ શકે`); }
-      db.run('UPDATE terms SET gu = ?, en = ?, active = ?, single = ? WHERE id = ?', o.gu, o.en, o.active, o.single, t.id);
+      db.run('UPDATE terms SET gu = ?, en = ?, active = ?, single = ?, sanctioned = ? WHERE id = ?', o.gu, o.en, o.active, o.single, o.sanctioned, t.id);
       if (o.gu !== t.gu) { db.run(`UPDATE ${table} SET ${col} = ?, version = version + 1 WHERE ${col} = ?`, o.gu, t.gu); if (t.kind === 'cadre') db.run('UPDATE positions SET cadre = ?, version = version + 1 WHERE cadre = ?', o.gu, t.gu); }
       if (Object.keys(d).length) audit(c, 'update', 'term', t.id, `${KIND_NAME[t.kind]} સુધાર્યું: ${o.gu}`, d);
     });
@@ -442,25 +456,41 @@ export function createApi({ db, config, getIp }) {
     const { rows, missing } = parseCsv(b.csv);
     if (missing.length) throw bad(`CSV માં આ કૉલમ નથી: ${missing.join(', ')}`);
     if (rows.length > 1000) throw bad('એક વખતે 1000 થી ઓછી પંક્તિ આયાત કરો');
-    const errors = []; let posts = 0;
-    const DRY = Symbol('dry');
+    const errors = [], cadres = Array.isArray(b.cadres) ? b.cadres.slice(0, 20) : []; let posts = 0, people = 0, charged = 0;
+    const DRY = Symbol('dry'), low = (v) => v.toLowerCase().replace(/[\s.-]+/g, ' ').trim();
+    // ફાઇલમાં અંગ્રેજી નામ હોય અને યાદીમાં તેનું ગુજરાતી નામ હોય તો ગુજરાતી નામ વાપરો, જેથી બંને ભાષામાં સાચું દેખાય
+    const known = {}, learn = (kind, list) => { known[kind] = new Map(list.filter((x) => x[1]).map(([gu, en]) => [low(en), gu])); };
+    const table = (kind) => db.all('SELECT gu, en FROM terms WHERE kind = ?', kind).map((t) => [t.gu, t.en]);
+    learn('designation', table('type')); learn('district', table('district')); learn('office', table('office')); learn('cadre', table('cadre')); learn('department', DEPARTMENTS); learn('post_type', POST_TYPES); learn('status', Object.entries(STATUS).map(([k, v]) => [k, v]));
+    learn('place', [...DISTRICTS.flatMap((d) => [[d.gu, d.en], [d.hq, d.hq_en]]), ...table('place')]); const hq = new Map(DISTRICTS.map((d) => [d.hq, d.hq_en]));
+    const local = (r) => { for (const [k, m] of Object.entries(known)) r[k] = m.get(low(r[k])) ?? r[k]; if (hq.has(r.place)) db.run("INSERT INTO terms (kind,gu,en) VALUES ('place',?,?) ON CONFLICT (kind,gu) DO UPDATE SET en = excluded.en WHERE terms.en = ''", r.place, hq.get(r.place)); return r; };
+    const attempt = (n, fn) => { try { fn(); } catch (e) { errors.push({ row: n + 2, error: e instanceof AppError ? e.message : /UNIQUE/.test(e.message) ? 'અધિકારી કોડ પહેલેથી છે' : 'ખોટી માહિતી' }); } };
     try {
       db.tx(() => {
-        rows.forEach((r, n) => {
-          try {
-            const o = officerInput(r), oid = insertRow('officers', o); keepTerms(o);
-            if (r.position_code) {
-              let p = db.get('SELECT id FROM positions WHERE code = ?', r.position_code);
-              if (!p) { p = { id: newPosition(positionInput({ ...r, code: r.position_code, remarks: '' })) }; posts++; }
-              place(c, officerOf(oid), p.id, date(r.start_date, 'હાજર થયાની તારીખ', { req: true, past: true }));
-            }
-          } catch (e) { errors.push({ row: n + 2, error: e instanceof AppError ? e.message : /UNIQUE/.test(e.message) ? 'અધિકારી કોડ પહેલેથી છે' : 'ખોટી માહિતી' }); }
+        const later = [];
+        rows.forEach((r, n) => attempt(n, () => {
+          local(r); let oid = null, pid = null; const status = r.status || 'active'; if (!(status in STATUS)) throw bad('સ્થિતિ: યાદીમાંથી પસંદ કરો');
+          if (r.name) {
+            if (r.dob && db.get('SELECT 1 FROM officers WHERE name = ? AND dob = ?', r.name, r.dob)) throw new AppError(409, `${r.name}: આ નામ અને જન્મ તારીખવાળા અધિકારી પહેલેથી છે`);
+            const o = officerInput(withCode(r, 'officers', 'O-')); oid = insertRow('officers', { ...o, status }); keepTerms(o); people++;
+          }
+          if (r.position_code || r.designation) {
+            pid = r.position_code ? db.get('SELECT id FROM positions WHERE code = ?', r.position_code)?.id : null;
+            if (!pid) { pid = newPosition(positionInput(withCode({ ...r, code: r.position_code, cadre: '', remarks: r.post_remarks }, 'positions', 'P-'))); posts++; }
+            if (oid) place(c, officerOf(oid), pid, date(r.start_date, 'હાજર થયાની તારીખ', { req: true, past: true }));
+          } else if (!oid) throw bad('નામ અથવા પદ લખો');
+          if (r.charge) { if (!pid || oid) throw bad('વધારાનો હવાલો માત્ર ખાલી જગ્યાનો હોય'); later.push([n, r, pid]); }
+        }));
+        for (const [n, r, pid] of later) attempt(n, () => {
+          const f = db.all('SELECT id FROM officers WHERE name = ? OR code = ?', r.charge, r.charge);
+          setCharge(c, positionOf(pid), { ...(f.length === 1 ? { officer_id: f[0].id } : { holder: r.charge }), order_ref: r.charge_order, start_date: r.charge_since }); charged++;
         });
+        for (const x of cadres) { const gu = known.cadre.get(low(str(x?.name, 'સંવર્ગ', { max: 80 }))) ?? x.name; db.run("INSERT INTO terms (kind,gu,sanctioned) VALUES ('cadre',?,?) ON CONFLICT (kind,gu) DO UPDATE SET sanctioned = excluded.sanctioned", gu, count(x.sanctioned)); }
         if (errors.length || b.dry_run) throw DRY; // કંઈ સાચવ્યા વગર પાછા
-        audit(c, 'import', 'officer', null, `CSV થી ${rows.length} અધિકારી અને ${posts} નવી જગ્યા ઉમેરી`);
+        audit(c, 'import', 'officer', null, `ફાઇલમાંથી ${people} અધિકારી અને ${posts} નવી જગ્યા ઉમેરી`);
       });
     } catch (e) { if (e !== DRY) throw e; }
-    return c.json({ count: rows.length, new_positions: posts, errors: errors.slice(0, 50), saved: !errors.length && !b.dry_run });
+    return c.json({ count: people, new_positions: posts, charges: charged, errors: errors.slice(0, 50), saved: !errors.length && !b.dry_run });
   });
 
   // ---------- બદલીનો ઇતિહાસ ----------
@@ -492,6 +522,46 @@ export function createApi({ db, config, getIp }) {
     audit(c, 'export', 'history', null, `બદલીનો ઇતિહાસ ડાઉનલોડ કર્યો (${rows.length})`);
     return download(c, toCsv(['ઓર્ડર નંબર', 'ઓર્ડર તારીખ', 'અધિકારી કોડ', 'અધિકારી', 'જૂની પોસ્ટિંગ', 'નવી પોસ્ટિંગ', 'છૂટા થયા', 'હાજર થયા'], rows.map((r) => [r.number || `સીધો ફેરફાર: ${r.reason}`, r.order_date, r.code, r.name, L(r, 'from'), L(r, 'to'), r.relieved_on, r.joined_on])), `transfer-history-${todayIST()}.csv`, 'text/csv; charset=utf-8');
   });
+
+  // ---------- રિપોર્ટ ----------
+  const R = reports(db, MOVE_FROM), EXPORT = ['admin', 'operator', 'approver'], XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  app.get('/reports/:source', role(...EXPORT), (c) => c.json(R.fields(c.req.param('source'))));
+  app.post('/reports', role(...EXPORT), async (c) => { const b = await body(c); return c.json(R.run(b, b.all ? 5000 : 100)); });
+  app.post('/reports/export', role(...EXPORT), async (c) => {
+    const b = await body(c), r = R.run(b), en = b.lang === 'en' ? meta().en : null, t = (v) => (en && typeof v === 'string' ? DICT[v] ?? en[v] ?? v.replace(/^ખાલી - હવાલો: /, 'Vacant - charge: ') : v), head = r.cols.map((x) => t(x.label)), rows = en ? r.rows.map((x) => x.map(t)) : r.rows, name = `report-${b.source}-${todayIST()}`;
+    audit(c, 'export', 'report', null, `રિપોર્ટ ડાઉનલોડ કર્યો: ${r.label} (${r.rows.length})`, { columns: b.columns, filters: b.filters, group: b.group });
+    return b.format === 'csv' ? download(c, toCsv(head, rows.map((x) => x.map((v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? fmtDate(v) : v)))), `${name}.csv`, 'text/csv; charset=utf-8') : download(c, toXlsx([{ name: t(r.label), head, rows }]), `${name}.xlsx`, XLSX);
+  });
+
+  // ---------- બેકઅપ, પાછું ભરવું અને ખાલી કરવું (માત્ર એડમિન) ----------
+  const everything = () => ['officers', 'positions', 'history'].map((k) => { const f = R.fields(k), r = R.run({ source: k, columns: f.fields.map((x) => x.key) }); return { name: r.label, head: r.cols.map((x) => x.label), rows: r.rows }; });
+  app.get('/backup', role('admin'), (c) => c.json(B.backupState(db)));
+  app.get('/backup.zip', role('admin'), (c) => {
+    if (B.backupState(db).missing_files.length) throw new AppError(409, 'પહેલાં બેકઅપની બાકી ફાઇલો ભરો');
+    audit(c, 'export', 'system', null, 'પૂરો બેકઅપ ડાઉનલોડ કર્યો');
+    return download(c, B.backupStream(db, everything), `cadre-backup-${todayIST()}.zip`, 'application/zip');
+  });
+  // ફાઇલ બ્રાઉઝર સુધી પૂરી પહોંચે પછી જ આજનો બેકઅપ થયો ગણાય
+  app.post('/backup/done', role('admin'), (c) => { B.noteBackup(db); return c.json({ ok: true }); });
+  async function confirmPassword(c, pw) {
+    const u = c.get('user'), ip = getIp(c), key = `pw:${u.username}`; A.assertNotThrottled(db, key, ip);
+    if (typeof pw !== 'string' || !(await A.verifyPassword(pw.slice(0, 200), db.get('SELECT pw_hash FROM users WHERE id = ?', u.id).pw_hash))) { A.noteFailure(db, key, ip); throw bad('પાસવર્ડ ખોટો છે'); }
+  }
+  app.post('/data/clear', role('admin'), async (c) => {
+    const b = await body(c), last = B.backupState(db).last;
+    if (!last || Date.now() - Date.parse(last) > 15 * 60e3) throw new AppError(409, 'પહેલાં બેકઅપ ડાઉનલોડ કરો');
+    await confirmPassword(c, b.password);
+    db.tx(() => { const n = (t) => db.get(`SELECT COUNT(*) n FROM ${t}`).n, was = { officers: n('officers'), positions: n('positions'), orders: n('orders') }; B.clearData(db); audit(c, 'delete', 'system', null, `પોર્ટલની માહિતી ખાલી કરી (${was.officers} અધિકારી, ${was.positions} જગ્યા, ${was.orders} ઓર્ડર)`); });
+    return c.json({ ok: true });
+  });
+  app.post('/restore', role('admin'), async (c) => {
+    const b = await body(c); await confirmPassword(c, b.password);
+    const u = c.get('user'), r = B.restoreTables(db, b.data, u), me = db.get('SELECT * FROM users WHERE username = ?', u.username);
+    log(me, getIp(c), 'import', 'system', null, `બેકઅપમાંથી માહિતી પાછી ભરી (${r.officers} અધિકારી, ${r.positions} જગ્યા, ${r.orders} ઓર્ડર)`);
+    setCookie(c, COOKIE, A.createSession(db, me.id), { httpOnly: true, secure: config.secureCookies, sameSite: 'Strict', path: '/', maxAge: 9 * 3600 });
+    return c.json(r);
+  });
+  app.post('/restore/files/:id', role('admin'), async (c) => c.json({ left: B.putFile(db, id(c.req.param('id')), new Uint8Array(await c.req.arrayBuffer())) }));
 
   // ---------- ઓર્ડર ફોર્મેટ ----------
   const templateOf = (tid) => { const t = db.get('SELECT * FROM templates WHERE id = ?', tid); if (!t) throw new AppError(404, 'ફોર્મેટ મળ્યો નથી'); return t; };
@@ -684,7 +754,7 @@ export function createApi({ db, config, getIp }) {
     if (q.from) { w.push('at >= ?'); p.push(new Date(date(q.from, 'તારીખ') + 'T00:00:00+05:30').toISOString()); }
     if (q.to) { w.push('at < ?'); p.push(new Date(+new Date(date(q.to, 'તારીખ') + 'T00:00:00+05:30') + 864e5).toISOString()); }
     const where = w.length ? `WHERE ${w.join(' AND ')}` : '';
-    return c.json({ total: db.get(`SELECT COUNT(*) n FROM audit_log ${where}`, ...p).n, rows: db.all(`SELECT * FROM audit_log ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...p, pg.size, pg.off) });
+    return c.json({ total: db.get(`SELECT COUNT(*) n FROM audit_log ${where}`, ...p).n, rows: db.all(`SELECT * FROM audit_log ${where} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, ...p, pg.size, pg.off) });
   });
   return Object.assign(app, { applyDue: () => O.applyDue(db, system) });
 }

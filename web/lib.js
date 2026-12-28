@@ -37,10 +37,10 @@ async function send(path, o) {
   } finally { progress(-1); }
 }
 // સાઇટ અપડેટ થયા પછી જૂના ખુલ્લા પાનાને પોતાની ફાઇલ ન મળે તો
-const part = (p) => p.catch(() => { throw new Error('પોર્ટલ અપડેટ થયું છે અથવા ઇન્ટરનેટ બંધ છે. પાનું ફરી ખોલો.'); });
+export const part = (p) => p.catch(() => { throw new Error('પોર્ટલ અપડેટ થયું છે અથવા ઇન્ટરનેટ બંધ છે. પાનું ફરી ખોલો.'); });
 export async function api(path, body, method) {
   const o = { method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { 'x-requested-with': 'cadre' } };
-  if (body instanceof FormData) o.body = body; else if (body !== undefined) { o.body = JSON.stringify(body); o.headers['content-type'] = 'application/json'; }
+  if (body instanceof FormData || body instanceof Blob) o.body = body; else if (body !== undefined) { o.body = JSON.stringify(body); o.headers['content-type'] = 'application/json'; }
   const write = o.method !== 'GET'; if (write) fresh();
   let r; try { r = await send(path, o); } finally { if (write) fresh(); }
   if (r.file) return r.file;
@@ -58,8 +58,8 @@ export async function quick(path) {
   if (Date.now() - k.at > 3000) { k.at = Date.now(); pull().then((v) => { if (JSON.stringify(v) !== k.s) onFresh(); }, () => {}); }
   return k.v;
 }
-export async function save(path) {
-  const r = await api(path), b = await r.blob(), n = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(r.headers.get('content-disposition'))?.[1] ?? 'file');
+export async function save(path, body) {
+  const r = await api(path, body), b = await r.blob(), n = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(r.headers.get('content-disposition'))?.[1] ?? 'file');
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: n }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 let tt;
