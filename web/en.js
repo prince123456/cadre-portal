@@ -467,8 +467,6 @@ PDF માંથી કાઢેલા ગુજરાતી લખાણમા�
 પાસવર્ડ બદલ્યો = Changed password
 અધિકારીઓની યાદી ડાઉનલોડ કરી ({}) = Downloaded the officer list ({})
 અધિકારી મળ્યા નથી = Officer not found
-ફોન નંબર સાચો નથી = The phone number is not valid
-ઇમેઇલ સાચો નથી = The email is not valid
 સેવામાં જોડાયાની તારીખ જન્મ તારીખ પછીની હોવી જોઈએ = The date of joining service must be after the date of birth
 આ માહિતી બીજા કોઈએ હમણાં બદલી છે. પાનું ફરી ખોલીને સુધારો. = Someone else has just changed this. Reload the page and try again.
 {} જિલ્લામાં {}ની જગ્યા પહેલેથી છે. આ પદની દરેક જિલ્લામાં એક જ જગ્યા હોય. = {} district already has a post of {}. Each district can have only one post of this type.
@@ -842,5 +840,30 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 બાકીનાં {} પદ = {} more post types
 શેના ક્રમમાં = Sort by
 તૈયાર યાદીઓ = Standard lists
+ગુ.વ.સે. (એપેક્ષ સ્કેલ) = GAS (Apex Scale)
+ગુ.વ.સે. (સિલેક્શન સ્કેલ) = GAS (Selection Scale)
+ગુ.વ.સે. (એપેક્ષ / સિલેક્શન / સિનિયર સ્કેલ) માં નિમણૂક તારીખ = Date of appointment to GAS (Apex / Selection / Senior Scale)
+નિવૃત્તિ તારીખ = Retirement date
+જન્મ તારીખ પરથી આપમેળે: 58 વર્ષ, જન્મના મહિનાની છેલ્લી તારીખ = Automatic from the date of birth: 58 years, last day of the birth month
+પોર્ટલ માટેની વધારાની માહિતી = More details for the portal
+સંબોધન = Title
+ચાલુ હોદ્દો{} = Current post{}
+ચાલુ હોદ્દો = Current post
+માત્ર ખાલી જગ્યાઓ દેખાય છે. પોસ્ટિંગ ન થઈ હોય તો ખાલી રાખો. = Only vacant posts are listed. Leave blank if not posted yet.
+હાલના હોદ્દા પર નિમણૂક તારીખ = Date of appointment to current post
+હોદ્દો બદલવા બદલીનો ઓર્ડર અથવા સીધો ફેરફાર કરો. = To change the post, make a transfer order or a direct change.
+સેવામાં જોડાયા તારીખ = Date of joining service
+શૈક્ષણિક લાયકાત = Educational qualification
+ડેપ્યુટેશનની વિગત = Deputation details
+અંગત મોબાઇલ નંબર = Personal mobile no.
+ઓફિસ મોબાઇલ નંબર = Office mobile no.
+અંગત ઇમેઇલ = Personal email
+ઓફિસ ઇમેઇલ = Office email
+અન્ય વિગતો = Other details
+અધિકારીની વિગતો = Officer details
+આ નિમણૂક તારીખ ઓર્ડર અથવા સીધા ફેરફારની છે, અહીં બદલી શકાતી નથી = This date comes from an order or a direct change and cannot be changed here
+નિમણૂક તારીખ આગલી પોસ્ટિંગ પૂરી થયા પછીની હોવી જોઈએ = The appointment date must be after the previous posting ended
+{}: હાલના હોદ્દાની નિમણૂક તારીખ સુધારી = {}: corrected the date of appointment to the current post
+{} સાચો નથી = {} is not valid
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));

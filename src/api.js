@@ -193,26 +193,36 @@ export function createApi({ db, config, getIp }) {
   app.get('/officers.csv', role('admin', 'operator', 'approver'), (c) => {
     const rows = officerList(c.req.query(), { size: 100000, off: 0 }).rows;
     audit(c, 'export', 'officer', null, `અધિકારીઓની યાદી ડાઉનલોડ કરી (${rows.length})`);
-    const b = toCsv(['કોડ', 'નામ', 'નામ (અંગ્રેજી)', 'સંવર્ગ', 'સ્થિતિ', 'પદ', 'કચેરી', 'સ્થળ', 'જિલ્લો', 'ક્યારથી', 'ફોન', 'ઇમેઇલ'], rows.map((r) => [r.code, r.name, r.name_en, r.cadre, r.status, r.designation, r.office, r.place, r.district, r.since, r.phone, r.email]));
+    const b = toCsv(['કોડ', 'સંબોધન', 'નામ', 'નામ (અંગ્રેજી)', 'સંવર્ગ', 'સ્થિતિ', 'પદ', 'કચેરી', 'સ્થળ', 'જિલ્લો', 'ક્યારથી', 'અંગત મોબાઇલ નંબર', 'ઓફિસ મોબાઇલ નંબર', 'અંગત ઇમેઇલ', 'ઓફિસ ઇમેઇલ'], rows.map((r) => [r.code, r.title, r.name, r.name_en, r.cadre, r.status, r.designation, r.office, r.place, r.district, r.since, r.phone, r.office_phone, r.email, r.office_email]));
     return download(c, b, `officers-${todayIST()}.csv`, 'text/csv; charset=utf-8');
   });
+  // ઓર્ડર અથવા સીધા ફેરફારથી નોંધાયેલી તારીખ એ નોંધમાંથી જ આવે છે, ફોર્મમાંથી ન બદલાય
+  const byOrder = (p) => !!(p.start_order_id || db.get('SELECT 1 FROM direct_moves WHERE officer_id = ? AND to_position_id = ? AND date = ?', p.officer_id, p.position_id, p.start_date));
+  function setSince(c, f, cur, v) {
+    const d = date(v, 'હાલના હોદ્દા પર નિમણૂક તારીખ', { req: true, past: true }); if (d === cur.start_date) return;
+    if (byOrder(cur)) throw new AppError(409, 'આ નિમણૂક તારીખ ઓર્ડર અથવા સીધા ફેરફારની છે, અહીં બદલી શકાતી નથી');
+    if (db.get('SELECT 1 FROM postings WHERE id <> ? AND (officer_id = ? OR position_id = ?) AND end_date > ?', cur.id, f.id, cur.position_id, d)) throw bad('નિમણૂક તારીખ આગલી પોસ્ટિંગ પૂરી થયા પછીની હોવી જોઈએ');
+    db.run('UPDATE postings SET start_date = ? WHERE id = ?', d, cur.id);
+    audit(c, 'update', 'officer', f.id, `${f.name}: હાલના હોદ્દાની નિમણૂક તારીખ સુધારી`, { start_date: [cur.start_date, d] });
+  }
   const officerOf = (oid) => { const f = db.get('SELECT * FROM officers WHERE id = ?', oid); if (!f) throw new AppError(404, 'અધિકારી મળ્યા નથી'); return f; };
   app.get('/officers/:id', (c) => {
     const f = officerOf(id(c.req.param('id')));
     f.history = db.all(`SELECT c.*, p.designation, p.office, p.place, p.district, o.number AS order_number, e.number AS end_order_number FROM postings c JOIN positions p ON p.id = c.position_id
       LEFT JOIN orders o ON o.id = c.start_order_id LEFT JOIN orders e ON e.id = c.end_order_id WHERE c.officer_id = ? ORDER BY c.start_date DESC, c.id DESC`, f.id);
-    f.current = f.history.find((h) => !h.end_date) ?? null;
+    f.current = f.history.find((h) => !h.end_date) ?? null; if (f.current) f.current.fixed = byOrder(f.current);
     f.retire = db.get(`SELECT ${RETIRE('f')} AS d FROM officers f WHERE id = ?`, f.id).d;
     f.charges = db.all('SELECT h.id, h.position_id, h.order_ref, h.start_date, p.designation, p.office, p.place FROM charges h JOIN positions p ON p.id = h.position_id WHERE h.officer_id = ? AND h.end_date IS NULL ORDER BY h.start_date', f.id);
     f.pending = unpack(db.get(`SELECT ${PENDING('i.officer_id = f.id')} AS pending FROM officers f WHERE f.id = ?`, f.id)).pending;
     return c.json(hidePii(c.get('user'), hideDraft(c, f)));
   });
+  const TITLES = ['Mr.', 'Mrs.', 'Ms.'], phoneOf = (v, l) => { const p = str(v, l, { max: 20 }); if (p && !/^[+\d][\d\s-]{5,19}$/.test(p)) throw bad(`${l} સાચો નથી`); return p; }, emailOf = (v, l) => { const e = str(v, l, { max: 120 }); if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw bad(`${l} સાચો નથી`); return e; };
+  // ફાઇલમાં સંબોધન ન હોય તો નામ આગળના Shri / Smt. / Kum. પરથી
+  const titleOf = (n) => (/^(shri|mr)[.\s]|^શ્રી\s/i.test(n) ? 'Mr.' : /^(smt|mrs)[.\s]|^શ્રીમતી\s/i.test(n) ? 'Mrs.' : /^(kum|miss|ms)[.\s]|^કુ\./i.test(n) ? 'Ms.' : '');
   const officerInput = (b) => {
-    const o = { code: str(b.code, 'અધિકારી કોડ', { req: true, max: 30 }), name: str(b.name, 'નામ', { req: true, max: 120 }), name_en: str(b.name_en, 'અંગ્રેજી નામ', { max: 120 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }),
-      dob: date(b.dob, 'જન્મ તારીખ', { past: true }), joined_service: date(b.joined_service, 'સેવામાં જોડાયાની તારીખ', { past: true }), phone: str(b.phone, 'ફોન', { max: 20 }), email: str(b.email, 'ઇમેઇલ', { max: 120 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
+    const o = { title: b.title ? oneOf(b.title, TITLES, 'સંબોધન') : '', deputation: str(b.deputation, 'ડેપ્યુટેશનની વિગત', { max: 500, multi: true }), office_phone: phoneOf(b.office_phone, 'ઓફિસ મોબાઇલ નંબર'), office_email: emailOf(b.office_email, 'ઓફિસ ઇમેઇલ'), code: str(b.code, 'અધિકારી કોડ', { req: true, max: 30 }), name: str(b.name, 'નામ', { req: true, max: 120 }), name_en: str(b.name_en, 'અંગ્રેજી નામ', { max: 120 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }),
+      dob: date(b.dob, 'જન્મ તારીખ', { past: true }), joined_service: date(b.joined_service, 'સેવામાં જોડાયાની તારીખ', { past: true }), phone: phoneOf(b.phone, 'અંગત મોબાઇલ નંબર'), email: emailOf(b.email, 'અંગત ઇમેઇલ'), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
       qualification: str(b.qualification, 'લાયકાત', { max: 200 }), native: str(b.native, 'વતન', { max: 80 }), scale_date: date(b.scale_date, 'સ્કેલમાં નિમણૂકની તારીખ'), deemed_date: date(b.deemed_date, 'માની લીધેલી તારીખ (Deemed)'), retire_on: date(b.retire_on, 'નિવૃત્તિની તારીખ'), away_reason: str(b.away_reason, 'પોસ્ટિંગ વગર હોવાનું કારણ', { max: 300 }), away_since: date(b.away_since, 'પોસ્ટિંગ વગર ક્યારથી') };
-    if (o.phone && !/^[+\d][\d\s-]{5,19}$/.test(o.phone)) throw bad('ફોન નંબર સાચો નથી');
-    if (o.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)) throw bad('ઇમેઇલ સાચો નથી');
     if (o.dob && o.joined_service && o.joined_service <= o.dob) throw bad('સેવામાં જોડાયાની તારીખ જન્મ તારીખ પછીની હોવી જોઈએ');
     return o;
   };
@@ -253,8 +263,8 @@ export function createApi({ db, config, getIp }) {
     return c.json({ id: nid }, 201);
   });
   app.put('/officers/:id', role(...EDIT), async (c) => {
-    const b = await body(c), f = officerOf(id(c.req.param('id'))), o = officerInput(b), d = diff(f, o);
-    db.tx(() => { updateRow('officers', f.id, o, b.version); keepTerms(o); if (Object.keys(d).length) audit(c, 'update', 'officer', f.id, `અધિકારીની માહિતી સુધારી: ${o.name}`, d); });
+    const b = await body(c), f = officerOf(id(c.req.param('id'))), o = officerInput({ ...f, ...b }), d = diff(f, o), cur = db.get('SELECT * FROM postings WHERE officer_id = ? AND end_date IS NULL', f.id), pid = cur ? null : optId(b.position_id, 'જગ્યા');
+    db.tx(() => { updateRow('officers', f.id, o, b.version); keepTerms(o); if (Object.keys(d).length) audit(c, 'update', 'officer', f.id, `અધિકારીની માહિતી સુધારી: ${o.name}`, d); if (cur && b.since !== undefined) setSince(c, f, cur, b.since); if (pid) place(c, f, pid, date(b.start_date, 'હાલના હોદ્દા પર નિમણૂક તારીખ', { req: true, past: true })); });
     return c.json({ ok: true });
   });
   app.post('/officers/:id/posting', role(...EDIT), async (c) => {
@@ -472,7 +482,7 @@ export function createApi({ db, config, getIp }) {
           local(r); let oid = null, pid = null; const status = r.status || 'active'; if (!(status in STATUS)) throw bad('સ્થિતિ: યાદીમાંથી પસંદ કરો');
           if (r.name) {
             if (r.dob && db.get('SELECT 1 FROM officers WHERE name = ? AND dob = ?', r.name, r.dob)) throw new AppError(409, `${r.name}: આ નામ અને જન્મ તારીખવાળા અધિકારી પહેલેથી છે`);
-            const o = officerInput(withCode(r, 'officers', 'O-')); oid = insertRow('officers', { ...o, status }); keepTerms(o); people++;
+            const o = officerInput(withCode({ ...r, title: r.title || titleOf(r.name) }, 'officers', 'O-')); oid = insertRow('officers', { ...o, status }); keepTerms(o); people++;
           }
           if (r.position_code || r.designation) {
             pid = r.position_code ? db.get('SELECT id FROM positions WHERE code = ?', r.position_code)?.id : null;

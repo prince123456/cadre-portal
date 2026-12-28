@@ -136,6 +136,16 @@ CREATE TRIGGER leaving_ends_charge AFTER UPDATE OF status ON officers WHEN NEW.s
 END;
 UPDATE terms SET single = 0 WHERE kind = 'type' AND gu = 'અધિક કલેક્ટર';
 ${[...SINGLE_TYPES.map((t) => ['type', ...t, 1]), ...TYPES.map((t) => ['type', ...t, 0]), ...CADRES.map((t) => ['cadre', ...t, 0])].map(([k, gu, en, one]) => `INSERT INTO terms (kind,gu,en,single) VALUES ('${k}','${gu}','${en}',${one}) ON CONFLICT (kind,gu) DO UPDATE SET en = excluded.en WHERE terms.en = '';`).join('\n')}
+`, `
+-- અધિકારીની વિગતનું ફોર્મ: સંબોધન, ડેપ્યુટેશન, ઓફિસનો મોબાઇલ અને ઇમેઇલ. phone અને email અંગત છે.
+ALTER TABLE officers ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN deputation TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN office_phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE officers ADD COLUMN office_email TEXT NOT NULL DEFAULT '';
+UPDATE officers SET title = CASE WHEN name LIKE 'Shri %' OR name LIKE 'Shri.%' OR name LIKE 'Mr. %' OR name LIKE 'શ્રી %' THEN 'Mr.'
+  WHEN name LIKE 'Smt %' OR name LIKE 'Smt.%' OR name LIKE 'Mrs. %' OR name LIKE 'શ્રીમતી %' THEN 'Mrs.'
+  WHEN name LIKE 'Kum %' OR name LIKE 'Kum.%' OR name LIKE 'Miss %' OR name LIKE 'Miss.%' OR name LIKE 'Ms %' OR name LIKE 'Ms.%' OR name LIKE 'કુ. %' THEN 'Ms.' ELSE '' END;
+UPDATE officers SET deputation = away_reason WHERE status = 'deputation';
 `];
 
 export function migrate(db) {

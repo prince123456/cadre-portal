@@ -1,9 +1,10 @@
 export const IMPORT_COLUMNS = [
-  ['code', 'અધિકારી કોડ', 'OFF-0001'], ['name', 'નામ', 'નમૂના અધિકારી'], ['name_en', 'નામ (અંગ્રેજી)', 'Sample Officer'], ['cadre', 'સંવર્ગ', 'ગુ.વ.સે. (સિનિયર સ્કેલ)'], ['dob', 'જન્મ તારીખ', '15/06/1980'], ['qualification', 'લાયકાત', 'B.A.'], ['native', 'વતન', ''],
-  ['scale_date', 'સ્કેલમાં નિમણૂકની તારીખ', ''], ['deemed_date', 'માની લીધેલી તારીખ (Deemed)', ''], ['joined_service', 'સેવામાં જોડાયા', '01/07/2005'], ['retire_on', 'નિવૃત્તિની તારીખ', ''], ['status', 'સ્થિતિ', ''], ['away_reason', 'પોસ્ટિંગ વગર હોવાનું કારણ', ''], ['away_since', 'પોસ્ટિંગ વગર ક્યારથી', ''], ['phone', 'ફોન', ''], ['email', 'ઇમેઇલ', ''], ['remarks', 'અધિકારીની નોંધ', ''],
+  ['code', 'અધિકારી કોડ', 'OFF-0001'], ['title', 'સંબોધન', 'Mr.'], ['name', 'નામ', 'નમૂના અધિકારી'], ['name_en', 'નામ (અંગ્રેજી)', 'Sample Officer'], ['cadre', 'સંવર્ગ', 'ગુ.વ.સે. (સિનિયર સ્કેલ)'], ['dob', 'જન્મ તારીખ', '15/06/1980'], ['qualification', 'લાયકાત', 'B.A.'], ['native', 'વતન', ''],
+  ['scale_date', 'સ્કેલમાં નિમણૂકની તારીખ', ''], ['deemed_date', 'માની લીધેલી તારીખ (Deemed)', ''], ['joined_service', 'સેવામાં જોડાયા', '01/07/2005'], ['retire_on', 'નિવૃત્તિની તારીખ', ''], ['status', 'સ્થિતિ', ''], ['away_reason', 'પોસ્ટિંગ વગર હોવાનું કારણ', ''], ['away_since', 'પોસ્ટિંગ વગર ક્યારથી', ''], ['phone', 'અંગત મોબાઇલ નંબર', ''], ['office_phone', 'ઓફિસ મોબાઇલ નંબર', ''], ['email', 'અંગત ઇમેઇલ', ''], ['office_email', 'ઓફિસ ઇમેઇલ', ''], ['deputation', 'ડેપ્યુટેશનની વિગત', ''], ['remarks', 'અધિકારીની નોંધ', ''],
   ['position_code', 'જગ્યા કોડ', 'POST-0001'], ['designation', 'પદ', 'મદદનીશ નિયામક'], ['office', 'કચેરી', 'જિલ્લા કચેરી'], ['place', 'સ્થળ', 'નમૂનાપુર'], ['district', 'જિલ્લો', 'નમૂનાપુર'], ['department', 'વિભાગ', ''], ['post_type', 'કેડર / એક્સ-કેડર', ''], ['start_date', 'હાજર થયાની તારીખ', '01/04/2024'],
   ['vacancy_reason', 'ખાલી રહેવાનું કારણ', ''], ['charge', 'વધારાનો હવાલો કોની પાસે', ''], ['charge_order', 'હવાલાનો હુકમ', ''], ['charge_since', 'હવાલો ક્યારથી', ''], ['post_remarks', 'જગ્યાની નોંધ', ''],
 ].map(([key, label, sample]) => ({ key, label, sample }));
+const OLD = { phone: 'ફોન', email: 'ઇમેઇલ' }; // જૂની ફાઇલનાં મથાળાં
 const DATES = ['dob', 'joined_service', 'start_date', 'scale_date', 'deemed_date', 'retire_on', 'away_since', 'charge_since'];
 export function parseCsv(text) {
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -19,7 +20,7 @@ export function parseCsv(text) {
   }
   grid.at(-1).push(cell);
   const n = (s) => s.normalize('NFC').trim().toLowerCase(), head = grid.shift().map(n);
-  const idx = Object.fromEntries(IMPORT_COLUMNS.map((c) => [c.key, head.findIndex((h) => h === n(c.label) || h === c.key)]));
+  const idx = Object.fromEntries(IMPORT_COLUMNS.map((c) => [c.key, head.findIndex((h) => h === n(c.label) || h === c.key || h === OLD[c.key])]));
   return {
     missing: idx.name < 0 && idx.designation < 0 ? ['નામ'] : [],
     rows: grid.filter((r) => r.some((v) => v.trim())).map((r) => Object.fromEntries(IMPORT_COLUMNS.map((c) => {

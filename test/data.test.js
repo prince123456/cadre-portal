@@ -15,6 +15,7 @@ test('જૂના ડેટાબેઝનું અપગ્રેડ', async 
   db.run("INSERT INTO positions (code,designation,office,place,district,cadre,created_at) VALUES ('1','જૂનું પદ','કચેરી','ગામ','સુરત','વર્ગ','2026-01-01')"); assert.ok(db.get("SELECT 1 AS x FROM positions")); db.exec(MIGRATIONS[1]);
   assert.equal(db.get("SELECT COUNT(*) n FROM terms WHERE kind = 'district'").n, 34); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'type' AND gu = 'જૂનું પદ'")); assert.ok(db.get("SELECT 1 AS x FROM terms WHERE kind = 'cadre' AND gu = 'વર્ગ'"));
   db.exec(MIGRATIONS[2]); assert.equal(db.get('SELECT office FROM positions').office, 'કચેરી', 'જૂની માહિતી રહે'); assert.equal(db.get("SELECT single FROM terms WHERE kind = 'type' AND gu = 'અધિક કલેક્ટર'").single, 0); assert.ok(db.get("SELECT COUNT(*) n FROM terms WHERE kind = 'type' AND single = 1").n >= 3);
+  for (const [i, n, s] of [[1, 'Shri A', 'deputation'], [2, 'Smt. B', 'active'], [3, 'Kum. C', 'active'], [4, 'Dr. D', 'active']]) db.run('INSERT INTO officers (code,name,status,away_reason,created_at) VALUES (?,?,?,?,?)', i, n, s, 'કારણ', 'x'); db.exec(MIGRATIONS[3]); assert.deepEqual(db.all('SELECT title, deputation FROM officers ORDER BY code').map((r) => [r.title, r.deputation]), [['Mr.', 'કારણ'], ['Mrs.', ''], ['Ms.', ''], ['', '']]);
 });
 test('/boot: લોગિન વગર માત્ર સ્થિતિ, લોગિન પછી બધું એકસાથે', async () => {
   const t = await setup(true), out = (await t.client()('/boot')).b; assert.deepEqual([out.needs_setup, out.backup_due, out.user, out.meta], [false, false, null, null]);
@@ -64,4 +65,16 @@ test('આયાત: ખાલી જગ્યા, હવાલો, મંજૂ�
   const np = await t.op('/positions', { designation: 'કચેરી વગરનું પદ', place: 'સુરત', district: 'સુરત' }); assert.equal(np.s, 201, 'કચેરી વૈકલ્પિક'); const rp = await t.op('/reports', { source: 'positions', columns: ['post'], filters: [{ field: 'office', op: 'blank' }] }); assert.deepEqual(rp.b.rows, [['કચેરી વગરનું પદ, સુરત']]);
   assert.deepEqual((await t.admin('/dashboard')).b.scales.map((x) => [x.sanctioned, x.filled]), [[5, 1]]); assert.equal((await t.op('/import', { csv: `${H}Sample One,,01/02/1980,,,,,,,,` })).b.saved, false, 'એ જ અધિકારી બીજી વાર નહીં');
   const o = (await t.op('/officers')).b.rows, one = o.find((x) => x.name === 'Sample One').id, two = o.find((x) => x.name === 'Sample Two').id; assert.equal((await t.op(`/officers/${two}`, undefined, 'DELETE')).s, 403); assert.equal((await t.admin(`/officers/${two}`, undefined, 'DELETE')).s, 200); assert.equal((await t.admin(`/officers/${one}`)).s, 200);
+});
+test('અધિકારીની વિગતનું ફોર્મ', async () => {
+  const t = await base(), f = { title: 'Mrs.', name: 'નમૂના', cadre: 'ગુ.વ.સે. (સિનિયર સ્કેલ)', dob: '1980-02-01', deputation: 'નમૂના વિગત', phone: '9000000001', office_phone: '9000000002', email: 'a@example.com', office_email: 'b@example.com', position_id: t.P.C, start_date: add(-30) };
+  const id = (await t.op('/officers', f)).b.id, get = async (c = t.op) => (await c(`/officers/${id}`)).b, put = async (o) => t.op(`/officers/${id}`, { ...o, version: (await get()).version }, 'PUT'), x = await get();
+  assert.equal(x.retire, '2038-02-28', 'જન્મના મહિનાની છેલ્લી તારીખ'); for (const k of ['title', 'deputation', 'office_phone', 'office_email']) assert.equal(x[k], f[k]);
+  const v = await get(t.vw); assert.deepEqual([v.phone, v.email, v.dob, v.retire], ['••••••', '••••••', null, null]);
+  for (const bad of [{ title: 'Sir' }, { office_phone: 'abc' }, { office_email: 'abc' }, { since: add(5) }, { since: '' }]) assert.equal((await put(bad)).s, 400, JSON.stringify(bad));
+  assert.equal((await put({ since: add(-20) })).s, 200); const y = await get(); assert.equal(y.current.start_date, add(-20)); assert.equal(y.deputation, f.deputation, 'ન મોકલેલું ખાનું જળવાય');
+  for (const [status, date] of [['deputation', add(-10)], ['active']]) assert.equal((await t.op(`/officers/${id}/status`, { status, date })).s, 200); assert.equal((await get()).current, null);
+  assert.equal((await put({ position_id: t.P.C, start_date: add(-15) })).s, 400); assert.equal((await put({ position_id: t.P.C, start_date: add(-5) })).s, 200); assert.equal((await put({ since: add(-15) })).s, 400, 'આગલી પોસ્ટિંગ પહેલાં નહીં');
+  assert.equal((await t.vw(`/officers/${id}`, {}, 'PUT')).s, 403);
+  const csv = 'નામ,જન્મ તારીખ,ફોન\nSmt. Sample Three,05/04/1970,9000000003'; assert.equal((await t.op('/import', { csv })).b.saved, true); const o = t.db.get("SELECT * FROM officers WHERE name = 'Smt. Sample Three'"); assert.deepEqual([o.title, o.phone], ['Mrs.', '9000000003']);
 });
