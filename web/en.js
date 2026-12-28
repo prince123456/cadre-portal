@@ -842,7 +842,5 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 બાકીનાં {} પદ = {} more post types
 શેના ક્રમમાં = Sort by
 તૈયાર યાદીઓ = Standard lists
-પોર્ટલમાં પહેલેથી માહિતી છે = The portal already has data
-એડમિન નથી = There is no admin
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));
