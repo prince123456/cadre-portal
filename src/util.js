@@ -32,4 +32,4 @@ export const id = (v, label = 'ID') => {
 };
 export const optId = (v, label) => (v === null || v === undefined || v === '' ? null : id(v, label));
 export const oneOf = (v, list, label) => { if (!list.includes(v)) throw bad(`${label} સાચું નથી`); return v; };
-export const postLabel = (p) => (p ? `${p.designation}, ${p.office}, ${p.place}${p.district && p.district !== p.place ? `, જિ. ${p.district}` : ''}` : '');
+export const postLabel = (p) => (p ? `${p.designation}, ${p.office && `${p.office}, `}${p.place}${p.district && p.district !== p.place ? `, જિ. ${p.district}` : ''}` : '');

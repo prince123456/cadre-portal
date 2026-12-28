@@ -8,7 +8,7 @@ export const $ = (q, r = document) => r.querySelector(q);
 export const $$ = (q, r = document) => [...r.querySelectorAll(q)];
 export const fmt = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 export const fmtAt = (d) => (d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }) : '');
-export const place = (p, s = '') => (p[`${s}office`] ? `${p[`${s}office`]}, ${p[`${s}place`]}` : '');
+export const place = (p, s = '') => [p[`${s}office`], p[`${s}place`]].filter(Boolean).join(', ');
 let onAuth = () => {};
 export const setAuthHandler = (f) => { onAuth = f; };
 // ઉપરની પ્રગતિ પટ્ટી: કોઈ પણ વિનંતી ચાલુ હોય ત્યાં સુધી

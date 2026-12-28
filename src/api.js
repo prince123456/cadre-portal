@@ -307,7 +307,7 @@ export function createApi({ db, config, getIp }) {
     p.history = db.all(`SELECT c.*, f.name, f.code, o.number AS order_number FROM postings c JOIN officers f ON f.id = c.officer_id LEFT JOIN orders o ON o.id = c.start_order_id WHERE c.position_id = ? ORDER BY c.start_date DESC, c.id DESC`, p.id);
     return c.json(hideDraft(c, p));
   });
-  const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { req: true, max: 300 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
+  const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { max: 300 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
     department: str(b.department, 'વિભાગ', { max: 120 }), post_type: str(b.post_type, 'કેડર / એક્સ-કેડર', { max: 20 }), vacancy_reason: str(b.vacancy_reason, 'ખાલી રહેવાનું કારણ', { max: 500, multi: true }) });
   // વધારાનો હવાલો: યાદીના અધિકારી પાસે, અથવા યાદી બહારના અધિકારીનું નામ લખીને
   function setCharge(c, p, b) {
@@ -333,7 +333,7 @@ export function createApi({ db, config, getIp }) {
     if (!Array.isArray(b.items) || b.items.length > 400) throw bad('ખોટી વિનંતી');
     const items = b.items.map((x) => {
       const count = Number(x?.count ?? 0); if (!Number.isInteger(count) || count < 0 || count > 50) throw bad('દરેક પદ માટે સંખ્યા 0 થી 50 રાખો');
-      return count ? { count, designation: str(x.designation, 'પદ', { req: true, max: 120 }), en: str(x.en, 'અંગ્રેજી નામ', { max: 150 }), office: str(x.office, `${x.designation}: કચેરી`, { req: true, max: 300 }) } : null;
+      return count ? { count, designation: str(x.designation, 'પદ', { req: true, max: 120 }), en: str(x.en, 'અંગ્રેજી નામ', { max: 150 }), office: str(x.office, 'કચેરી', { max: 300 }) } : null;
     }).filter(Boolean), list = one ? [one] : all;
     if (!items.length) throw bad('ઓછામાં ઓછી એક જગ્યાની સંખ્યા લખો');
     if (items.reduce((n, x) => n + x.count, 0) * list.length > 2000) throw bad('એકસાથે 2000 થી વધુ જગ્યા ઉમેરી ન શકાય');

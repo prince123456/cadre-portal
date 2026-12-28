@@ -2,7 +2,7 @@ import { bad, str, date, oneOf, todayIST, fmtDate } from './util.js';
 
 // 58 વર્ષ પૂરાં થાય તે મહિનાનો છેલ્લો દિવસ; અલગ તારીખ લખી હોય તો તે
 export const RETIRE = (f) => `COALESCE(${f}.retire_on, date(CAST(SUBSTR(${f}.dob,1,4) + 58 AS TEXT) || SUBSTR(${f}.dob,5,3) || '-01', '+1 month', '-1 day'))`;
-const full = (t) => `${t}.designation || ', ' || ${t}.office || CASE WHEN ${t}.place <> '' AND INSTR(${t}.office, ${t}.place) = 0 THEN ', ' || ${t}.place ELSE '' END`;
+const full = (t) => `${t}.designation || CASE WHEN ${t}.office <> '' THEN ', ' || ${t}.office ELSE '' END || CASE WHEN ${t}.place <> '' AND INSTR(${t}.office, ${t}.place) = 0 THEN ', ' || ${t}.place ELSE '' END`;
 const HOLDER = "COALESCE(g.name, h.holder)", charge = (x) => `(SELECT ${x} FROM charges h LEFT JOIN officers g ON g.id = h.officer_id WHERE h.position_id = p.id AND h.end_date IS NULL)`;
 
 // રિપોર્ટનાં બધાં ફીલ્ડ અહીં છે. નવું ફીલ્ડ ઉમેરવા માત્ર એક લીટી ઉમેરો: [કી, નામ, પ્રકાર, SQL, પહેલેથી પસંદ].

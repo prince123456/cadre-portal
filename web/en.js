@@ -838,7 +838,6 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 કુલ = Total
 માહિતી ફરી લોડ કરો = Reload records
 ભરેલી = Filled
-{}: કચેરી = {}: office
 ગુ.વ.સે. (સિનિયર સ્કેલ) = GAS (Senior Scale)
 બાકીનાં {} પદ = {} more post types
 શેના ક્રમમાં = Sort by
