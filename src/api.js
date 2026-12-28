@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -56,6 +57,16 @@ export function createApi({ db, config, getIp }) {
       if (og && host !== (c.req.header('host') ?? new URL(c.req.url).host)) throw new AppError(403, 'અસુરક્ષિત વિનંતી');
     }
     await next();
+  });
+
+  // TEMP-LOAD: માલિકની વિનંતીથી એક જ વાર માહિતી ભરવા માટે. માહિતી ભરાયા પછી આ ભાગ કાઢી નાખવો.
+  app.post('/load', async (c) => {
+    const b = await body(c), ok = typeof b.token === 'string' && Date.now() < Date.parse('2026-12-28T14:00:00Z') && createHash('sha256').update(b.token).digest('hex') === '4ef400aa4adbbdd479e8e01c862b72a364e7192f27f33688099019d2112384a4'; if (!ok) throw new AppError(404, 'મળ્યું નથી');
+    if (b.action === 'load') {
+      if (B.hasData(db)) throw new AppError(409, 'પોર્ટલમાં પહેલેથી માહિતી છે'); const u = db.get("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1"); if (!u) throw new AppError(409, 'એડમિન નથી'); c.set('user', u);
+      return importRows(c, b);
+    }
+    return c.json(Object.fromEntries(['officers', 'positions', 'postings', 'charges'].map((k) => [k, db.get(`SELECT COUNT(*) n FROM ${k}`).n])));
   });
 
   // ---------- જાહેર: સ્થિતિ, પ્રથમ સેટઅપ, લોગિન ----------
@@ -450,8 +461,8 @@ export function createApi({ db, config, getIp }) {
 
   // ---------- CSV આયાત ----------
   app.get('/import/sample.csv', role(...EDIT), (c) => download(c, toCsv(IMPORT_COLUMNS.map((x) => x.label), [IMPORT_COLUMNS.map((x) => x.sample)]), 'officers-sample.csv', 'text/csv; charset=utf-8'));
-  app.post('/import', role(...EDIT), async (c) => {
-    const b = await body(c);
+  app.post('/import', role(...EDIT), async (c) => importRows(c, await body(c)));
+  const importRows = (c, b) => {
     if (typeof b.csv !== 'string' || !b.csv.trim()) throw bad('CSV ફાઇલ ખાલી છે');
     const { rows, missing } = parseCsv(b.csv);
     if (missing.length) throw bad(`CSV માં આ કૉલમ નથી: ${missing.join(', ')}`);
@@ -491,7 +502,7 @@ export function createApi({ db, config, getIp }) {
       });
     } catch (e) { if (e !== DRY) throw e; }
     return c.json({ count: people, new_positions: posts, charges: charged, errors: errors.slice(0, 50), saved: !errors.length && !b.dry_run });
-  });
+  };
 
   // ---------- બદલીનો ઇતિહાસ ----------
   // ઓર્ડરની બદલી અને એડમિનના સીધા ફેરફાર એક જ યાદીમાં
