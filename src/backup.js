@@ -1,16 +1,17 @@
 import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from 'fflate';
 import { AppError, bad, nowIso, todayIST } from './util.js';
 import { MIGRATIONS } from './schema.js';
+import { ENGLISH_TEMPLATE, ENGLISH_NAME } from './docs/textdoc.js';
 import { loadFile } from './orders.js';
 import { sha256 } from './auth.js';
 import { toXlsx } from './xlsx.js';
 
 // ક્રમ મહત્વનો છે: જે કોષ્ટક પર બીજું આધાર રાખે તે પહેલાં. પાસવર્ડ, સેશન અને લોગિનની ભૂલો બેકઅપમાં જતી નથી.
-const TABLES = ['terms', 'users', 'files', 'templates', 'positions', 'officers', 'orders', 'order_items', 'postings', 'charges', 'direct_moves', 'audit_log'];
+const TABLES = ['terms', 'users', 'files', 'templates', 'positions', 'officers', 'orders', 'order_items', 'postings', 'charges', 'direct_moves', 'scans', 'scan_officers', 'audit_log'], LATER = ['scans', 'scan_officers']; // LATER: જૂના બેકઅપમાં આ કોષ્ટક નથી હોતાં
 const setting = (db, k) => db.get('SELECT value FROM settings WHERE key = ?', k)?.value ?? null;
 export const setSetting = (db, k, v) => db.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', k, String(v));
 const missingFiles = (db) => db.all('SELECT id, name, size, sha256 FROM files f WHERE size > 0 AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id) ORDER BY id');
-export const hasData = (db) => ['positions', 'officers', 'orders'].some((t) => db.get(`SELECT 1 FROM ${t} LIMIT 1`));
+export const hasData = (db) => ['positions', 'officers', 'orders', 'scans'].some((t) => db.get(`SELECT 1 FROM ${t} LIMIT 1`));
 export const backupDue = (db) => hasData(db) && setting(db, 'backup_day') !== todayIST();
 export const backupState = (db) => ({ last: setting(db, 'backup_at'), due: backupDue(db), empty: !hasData(db), missing_files: missingFiles(db) });
 export const noteBackup = (db) => { setSetting(db, 'backup_day', todayIST()); setSetting(db, 'backup_at', nowIso()); };
@@ -43,6 +44,7 @@ export function backupStream(db, sheets) {
 
 /** પહેલું પગલું: ખાલી પોર્ટલમાં બધાં કોષ્ટક ભરો. ફાઇલો પછી એક-એક કરીને putFile થી આવે છે. */
 export function restoreTables(db, b, me) {
+  if (b?.tables) for (const t of LATER) b.tables[t] ??= [];
   if (b?.app !== 'cadre-portal' || !b.tables || TABLES.some((t) => !Array.isArray(b.tables[t]))) throw bad('આ કેડર પોર્ટલની બેકઅપ ફાઇલ નથી');
   if (!(b.schema <= MIGRATIONS.length)) throw bad('આ બેકઅપ પોર્ટલના નવા સંસ્કરણનો છે');
   return db.tx(() => {
@@ -61,6 +63,8 @@ export function restoreTables(db, b, me) {
         const k = Object.keys(r); db.run(`INSERT INTO ${t} (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`, ...Object.values(r)); n[t]++;
       }
     }
+    // English ફોર્મેટ આવ્યા પહેલાંના બેકઅપમાં તે ન હોય
+    if (b.schema < 6) db.run("INSERT INTO templates (name,kind,lang,body,created_at) VALUES (?,'text','en',?,?)", ENGLISH_NAME, ENGLISH_TEMPLATE, nowIso());
     // હાલના એડમિન બેકઅપમાં ન હોય તો પણ તેમનો પ્રવેશ રહે
     if (!db.get('SELECT 1 FROM users WHERE username = ?', meRow.username)) db.run("INSERT INTO users (username,name,role,pw_hash,must_change,created_at) VALUES (?,?,'admin',?,0,?)", meRow.username, meRow.name, meRow.pw_hash, meRow.created_at);
     return { officers: n.officers, positions: n.positions, orders: n.orders, files: missingFiles(db) };
@@ -74,7 +78,7 @@ export function putFile(db, fid, bytes) {
 }
 /** અધિકારીઓ, જગ્યાઓ અને ઓર્ડર કાઢો. યુઝર, પદના પ્રકાર, જિલ્લા, ઓર્ડર ફોર્મેટ અને ઓડિટ લોગ રહે છે. */
 export function clearData(db) {
-  for (const t of ['charges', 'order_items', 'direct_moves', 'postings', 'orders']) db.run(`DELETE FROM ${t}`);
+  for (const t of ['scan_officers', 'scans', 'charges', 'order_items', 'direct_moves', 'postings', 'orders']) db.run(`DELETE FROM ${t}`);
   const keep = '(SELECT file_id FROM templates WHERE file_id IS NOT NULL)'; db.run(`DELETE FROM file_chunks WHERE file_id NOT IN ${keep}`); db.run(`DELETE FROM files WHERE id NOT IN ${keep}`);
   db.run('DELETE FROM positions'); db.run('DELETE FROM officers'); db.run("DELETE FROM terms WHERE kind IN ('office','place')");
 }

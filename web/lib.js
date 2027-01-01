@@ -137,3 +137,25 @@ export async function pdfText(file) {
   }
   await task.destroy(); return out.trim();
 }
+
+/** સ્કેન બતાવો: ફોટો સીધો, PDF નાં પાનાં ચિત્ર તરીકે */
+export async function showScan(box, path) {
+  box.innerHTML = html`<p class="soft">પ્રીવ્યૂ તૈયાર થાય છે…</p>`;
+  try {
+    const blob = await (await api(path)).blob();
+    if (blob.type !== 'application/pdf') { const i = new Image(); i.alt = ''; i.src = URL.createObjectURL(blob); await i.decode(); URL.revokeObjectURL(i.src); box.replaceChildren(i); return; }
+    const pdf = await part(import('pdfjs-dist/legacy/build/pdf.mjs')); pdf.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+    const task = pdf.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }), doc = await task.promise, n = Math.min(doc.numPages, 20); box.replaceChildren();
+    for (let i = 1; i <= n && box.isConnected; i++) { const g = await doc.getPage(i), w = g.getViewport({ scale: 1 }).width, v = g.getViewport({ scale: 1400 / w }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; box.append(c); await g.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; }
+    if (doc.numPages > n) box.insertAdjacentHTML('beforeend', `${html`<p class="soft">પહેલાં ${n} પાનાં બતાવ્યાં છે. બાકીનાં માટે ફાઇલ ડાઉનલોડ કરો.</p>`}`);
+    await task.destroy();
+  } catch (e) { console.warn(e); box.innerHTML = html`<p class="soft">પ્રીવ્યૂ બતાવી શકાયું નથી. ફાઇલ ડાઉનલોડ કરીને જુઓ.</p>`; }
+}
+/** મોબાઇલના મોટા ફોટા નાના કરો, જેથી 5 MB ની મર્યાદામાં રહે અને ઝડપથી ખૂલે */
+export async function shrink(file) {
+  if (!/^image\//.test(file.type) || file.size < 1.5e6) return file;
+  try {
+    const b = await createImageBitmap(file), k = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+    const out = await new Promise((f) => c.toBlob(f, 'image/jpeg', .85)); return out && out.size < file.size ? new File([out], `${file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+}

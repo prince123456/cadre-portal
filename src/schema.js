@@ -174,6 +174,12 @@ DROP TRIGGER leaving_ends_charge;
 CREATE TRIGGER leaving_ends_charge AFTER UPDATE OF status ON officers WHEN NEW.status <> 'active' BEGIN
   UPDATE charges SET end_date = MAX(date('now','+330 minutes'), COALESCE(start_date, '')), end_reason = 'સેવામાં સક્રિય નથી' WHERE officer_id = NEW.id AND end_date IS NULL;
 END;
+`, `
+-- સહીવાળા મૂળ ઓર્ડરની સ્કેન ફાઇલો. એક ઓર્ડરમાં ઘણા અધિકારી હોઈ શકે.
+CREATE TABLE scans (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, number TEXT NOT NULL DEFAULT '', order_date TEXT, subject TEXT NOT NULL DEFAULT '', file_id INTEGER NOT NULL REFERENCES files(id), created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
+CREATE TABLE scan_officers (id INTEGER PRIMARY KEY, scan_id INTEGER NOT NULL REFERENCES scans(id), officer_id INTEGER NOT NULL REFERENCES officers(id), UNIQUE (scan_id, officer_id));
+CREATE INDEX scan_officers_officer ON scan_officers(officer_id);
+CREATE INDEX scans_number ON scans(number);
 `];
 
 export function migrate(db) {

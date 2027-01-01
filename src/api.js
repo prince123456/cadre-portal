@@ -223,6 +223,7 @@ export function createApi({ db, config, getIp }) {
     f.charges = db.all('SELECT h.id, h.position_id, h.order_ref, h.start_date, p.designation, p.office, p.place FROM charges h JOIN positions p ON p.id = h.position_id WHERE h.officer_id = ? AND h.end_date IS NULL ORDER BY h.start_date', f.id);
     f.past_charges = db.all(`SELECT ${CHARGE_COLS} ${CHARGE_FROM} WHERE h.officer_id = ? AND h.end_date IS NOT NULL ORDER BY h.end_date DESC, h.id DESC`, f.id);
     f.pending = unpack(db.get(`SELECT ${PENDING('i.officer_id = f.id')} AS pending FROM officers f WHERE f.id = ?`, f.id)).pending;
+    if (c.get('user').role !== 'viewer') f.scans = scanRows('s.id IN (SELECT scan_id FROM scan_officers WHERE officer_id = ?)', [f.id]);
     return c.json(hidePii(c.get('user'), hideDraft(c, f)));
   });
   const TITLES = ['Mr.', 'Mrs.', 'Ms.'], phoneOf = (v, l) => { const p = str(v, l, { max: 20 }); if (p && !/^[+\d][\d\s-]{5,19}$/.test(p)) throw bad(`${l} સાચો નથી`); return p; }, emailOf = (v, l) => { const e = str(v, l, { max: 120 }); if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw bad(`${l} સાચો નથી`); return e; };
@@ -419,7 +420,7 @@ export function createApi({ db, config, getIp }) {
     db.tx(() => {
       const f = officerOf(id(c.req.param('id')));
       if (db.get('SELECT 1 FROM order_items WHERE officer_id = ? UNION SELECT 1 FROM direct_moves WHERE officer_id = ?', f.id, f.id)) throw new AppError(409, 'આ અધિકારીની બદલી નોંધાયેલી છે, તેથી કાઢી ન શકાય. સેવાની સ્થિતિ બદલો.');
-      db.run('DELETE FROM charges WHERE officer_id = ?', f.id); db.run('DELETE FROM postings WHERE officer_id = ?', f.id); db.run('DELETE FROM officers WHERE id = ?', f.id); audit(c, 'delete', 'officer', f.id, `અધિકારી કાઢ્યા: ${f.name} (${f.code})`, f);
+      db.run('DELETE FROM charges WHERE officer_id = ?', f.id); db.run('DELETE FROM scan_officers WHERE officer_id = ?', f.id); db.run('DELETE FROM postings WHERE officer_id = ?', f.id); db.run('DELETE FROM officers WHERE id = ?', f.id); audit(c, 'delete', 'officer', f.id, `અધિકારી કાઢ્યા: ${f.name} (${f.code})`, f);
     });
     return c.json({ ok: true });
   });
@@ -669,6 +670,44 @@ export function createApi({ db, config, getIp }) {
   const docResponse = (c, r, asText) => (asText ? c.json({ kind: r.kind, name: r.name, text: extractText(r.bytes, r.kind) }) : download(c, r.bytes, r.name, MIME[r.kind]));
   app.get('/templates/:id/preview', role(...EDIT, 'approver'), (c) => { const t = templateOf(id(c.req.param('id'))), k = O.outKind(t); return docResponse(c, { bytes: O.renderTemplate(db, t, sampleData(t.lang)), kind: k, name: `sample.${k}` }, c.req.query('as') === 'text'); });
 
+  // ---------- સ્કેન કરેલા ઓર્ડર (viewer ને નહીં: મૂળ કાગળમાં અંગત વિગત હોઈ શકે) ----------
+  const SCAN_KIND = { transfer: 'બદલી ઓર્ડર', posting: 'પોસ્ટિંગ ઓર્ડર', charge: 'હવાલાનો ઓર્ડર', other: 'બીજો ઓર્ડર' }, SCAN_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp'], STAFF = ['admin', 'operator', 'approver'];
+  function scanRows(w, p, tail = '') {
+    return db.all(`SELECT s.id, s.kind, s.number, s.order_date, s.subject, s.created_at, x.name AS file_name, x.mime, x.size, u.name AS created_name,
+      (SELECT json_group_array(json_object('id', f.id, 'name', f.name)) FROM scan_officers k JOIN officers f ON f.id = k.officer_id WHERE k.scan_id = s.id) AS officers
+      FROM scans s JOIN files x ON x.id = s.file_id LEFT JOIN users u ON u.id = s.created_by WHERE ${w} ORDER BY COALESCE(s.order_date, substr(s.created_at, 1, 10)) DESC, s.id DESC ${tail}`, ...p).map((r) => ({ ...r, officers: JSON.parse(r.officers) }));
+  }
+  const scanOf = (c) => { const [s] = scanRows('s.id = ?', [id(c.req.param('id'))]); if (!s) throw new AppError(404, 'સ્કેન મળ્યો નથી'); return s; };
+  const scanInput = (b) => ({ kind: oneOf(b.kind, Object.keys(SCAN_KIND), 'ઓર્ડરનો પ્રકાર'), number: str(b.number, 'ઓર્ડર નંબર', { req: true, max: 80 }), order_date: date(b.order_date, 'ઓર્ડર તારીખ'), subject: str(b.subject, 'વિષય', { max: 300 }) });
+  const scanPeople = (sid, l) => { if (!Array.isArray(l) || l.length > 200) throw bad('ખોટી વિનંતી'); db.run('DELETE FROM scan_officers WHERE scan_id = ?', sid); for (const o of new Set(l.map((x) => officerOf(id(x)).id))) db.run('INSERT INTO scan_officers (scan_id,officer_id) VALUES (?,?)', sid, o); };
+  app.get('/scans', role(...STAFF), (c) => {
+    const q = c.req.query(), pg = page(q), { w, p } = filters(q, { search: ['s.number', 's.subject', "(SELECT COALESCE(group_concat(f.name || ' ' || f.name_en || ' ' || f.code, ' '), '') FROM scan_officers k JOIN officers f ON f.id = k.officer_id WHERE k.scan_id = s.id)"], eq: { kind: 's.kind' } });
+    if (q.from) { w.push('s.order_date >= ?'); p.push(date(q.from, 'તારીખ')); } if (q.to) { w.push('s.order_date <= ?'); p.push(date(q.to, 'તારીખ')); }
+    const s = w.join(' AND ') || '1'; return c.json({ total: db.get(`SELECT COUNT(*) n FROM scans s WHERE ${s}`, ...p).n, rows: scanRows(s, [...p, pg.size, pg.off], 'LIMIT ? OFFSET ?') });
+  });
+  app.post('/scans', role(...EDIT), async (c) => {
+    const f = await c.req.formData().catch(() => { throw bad('ખોટી વિનંતી'); }), file = f.get('file'); if (!file || typeof file === 'string' || !file.size) throw bad('સ્કેન ફાઇલ પસંદ કરો');
+    if (file.size > MAX_FILE) throw new AppError(413, 'ફાઇલ 5 MB થી નાની રાખો');
+    if (!SCAN_EXT.includes(file.name.split('.').pop().toLowerCase())) throw bad('સ્કેન PDF, JPG, PNG અથવા WEBP ફાઇલમાં આપો');
+    const o = scanInput(Object.fromEntries(['kind', 'number', 'order_date', 'subject'].map((k) => [k, f.get(k) ?? '']))); let people; try { people = JSON.parse(f.get('officers') || '[]'); } catch { throw bad('ખોટી વિનંતી'); }
+    const bytes = new Uint8Array(await file.arrayBuffer()), up = readUpload(file.name, bytes);
+    const sid = db.tx(() => {
+      const n = db.insert('INSERT INTO scans (kind,number,order_date,subject,file_id,created_by,created_at) VALUES (?,?,?,?,?,?,?)', o.kind, o.number, o.order_date, o.subject, O.saveFile(db, str(file.name, 'ફાઇલ નામ', { max: 200 }).replace(/[\\/]/g, '_'), MIME[up.ext], bytes), c.get('user').id, nowIso());
+      scanPeople(n, people); audit(c, 'create', 'scan', n, `સ્કેન ઓર્ડર ઉમેર્યો: ${o.number}`); return n;
+    });
+    return c.json({ id: sid }, 201);
+  });
+  app.put('/scans/:id', role(...EDIT), async (c) => {
+    const b = await body(c), s = scanOf(c), o = scanInput(b);
+    db.tx(() => { db.run('UPDATE scans SET kind = ?, number = ?, order_date = ?, subject = ? WHERE id = ?', o.kind, o.number, o.order_date, o.subject, s.id); scanPeople(s.id, b.officers); audit(c, 'update', 'scan', s.id, `સ્કેન ઓર્ડરની વિગત સુધારી: ${o.number}`, diff(s, o)); });
+    return c.json({ ok: true });
+  });
+  app.get('/scans/:id/file', role(...STAFF), (c) => { const f = O.loadFile(db, db.get('SELECT file_id FROM scans WHERE id = ?', scanOf(c).id).file_id); return download(c, f.bytes, f.name, f.mime); });
+  app.delete('/scans/:id', role('admin'), (c) => {
+    db.tx(() => { const s = scanOf(c), fid = db.get('SELECT file_id FROM scans WHERE id = ?', s.id).file_id; db.run('DELETE FROM scan_officers WHERE scan_id = ?', s.id); db.run('DELETE FROM scans WHERE id = ?', s.id); db.run('DELETE FROM file_chunks WHERE file_id = ?', fid); db.run('DELETE FROM files WHERE id = ?', fid); audit(c, 'delete', 'scan', s.id, `સ્કેન ઓર્ડર કાઢ્યો: ${s.number}`, { subject: s.subject, file: s.file_name }); });
+    return c.json({ ok: true });
+  });
+
   // ---------- ટ્રાન્સફર ઓર્ડર ----------
   app.get('/orders', (c) => {
     const q = c.req.query(), pg = page(q);
@@ -714,6 +753,7 @@ export function createApi({ db, config, getIp }) {
       cancel: (editable(o) && EDIT.includes(u.role)) || (o.status === 'approved' && u.role === 'approver' && !o.items.some((i) => i.relieved_on || i.joined_on)),
       movement: o.status === 'approved' && o.mode === 'relieve_join' && EDIT.includes(u.role),
     };
+    if (u.role !== 'viewer') o.scans = o.number ? scanRows('s.number = ?', [o.number]) : [];
     if (u.role !== 'viewer') o.log = db.all("SELECT at, username, summary FROM audit_log WHERE entity = 'order' AND entity_id = ? AND action <> 'download' ORDER BY id", o.id);
     return c.json(o);
   });
