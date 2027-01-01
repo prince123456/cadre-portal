@@ -871,6 +871,21 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 ખાલી જગ્યાઓ જેનો હવાલો કોઈને સોંપવાનો બાકી છે = Vacant posts whose charge has not been given to anyone
 આ ફિલ્ટર પ્રમાણે કોઈ જગ્યાનો હવાલો સોંપવાનો બાકી નથી. = No post needs a charge arrangement under this filter.
 હા = Yes
+ભરાયેલી જગ્યા = Filled posts
+વધારાના હવાલામાં = In additional charge
+હવાલામાં = In-charge
+જિલ્લા પ્રમાણે = By district
+વિભાગ પ્રમાણે = By department
+વિભાગ લખ્યો નથી = Department not entered
+વિભાગ એકસાથે ભરો = Fill department in bulk
+{} સક્રિય અધિકારીઓ = {} active officers
+હવાલો: = Charge:
+આ યાદીમાં બધી જગ્યાનો વિભાગ ભરેલો છે = Every post in this list already has a department
+હાલના ફિલ્ટર પ્રમાણે = Under the current filter,
+જગ્યાનો વિભાગ લખ્યો નથી. તે બધીમાં નીચેનો વિભાગ ભરાશે. પહેલાં કચેરી અથવા પદ શોધીને યાદી નાની કરો. = posts have no department. The department below will be filled in all of them. Search an office or post first to narrow the list.
+{} જગ્યાનો વિભાગ ભરાયો = Department filled for {} posts
+{} જગ્યાનો વિભાગ ભર્યો: {} = Filled department for {} posts: {}
+વિભાગ યાદીમાં નથી = The department is not in the list
 ના = No
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));

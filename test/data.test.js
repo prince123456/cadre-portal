@@ -48,6 +48,13 @@ test('Charge arrangement needed', async () => {
   await t.op(`/officers/${t.F.x}/status`, { status: 'retired', date: today }); assert.equal(await need(), 'ACD', 'નિવૃત્ત થતાં પોતાની જગ્યા અને હવાલાની જગ્યા બંને આવે'); assert.equal((await t.op('/positions?state=charge')).b.rows.find((r) => r.code === 'A').last_reason, 'નિવૃત્ત');
   const r = await t.op('/positions.csv?state=charge'); assert.match(r.h.get('content-disposition'), /charge-arrangement-needed/); await t.op(`/positions/${t.P.D}/charge`, { holder: 'બહારના' }); assert.equal(await need(), 'AC');
 });
+test('ડેશબોર્ડ અને વિભાગ પ્રમાણે જગ્યાઓ', async () => {
+  const t = await base(), D = 'મહેસૂલ વિભાગ', d = async () => (await t.vw('/dashboard')).b; await t.op(`/positions/${t.P.C}/charge`, { officer_id: t.F.x });
+  let x = await d(); assert.deepEqual([x.positions, x.filled, x.waiting, x.charges, x.charge_needed], [4, 2, 1, 1, 1]); assert.deepEqual(x.districts, [{ name: 'જિલ્લો', total: 4, filled: 2, charge: 1 }]); assert.deepEqual(x.departments, [{ name: '', total: 4, filled: 2, charge: 1 }]);
+  assert.equal((await t.vw('/positions/department', { department: D })).s, 403); assert.equal((await t.op('/positions/department', { department: 'નથી' })).s, 400); assert.equal((await t.op('/positions/department', { department: D, filters: { q: 'પદA' } })).b.updated, 1); assert.equal((await t.op('/positions/department', { department: D, filters: { state: 'vacant' } })).b.updated, 2);
+  x = await d(); assert.deepEqual(x.departments, [{ name: D, total: 3, filled: 1, charge: 1 }, { name: '', total: 1, filled: 1, charge: 0 }]); const n = async (q) => (await t.vw(`/positions?${new URLSearchParams(q)}`)).b.rows.map((r) => r.code).join('');
+  assert.equal(await n({ department: '-' }), 'B'); assert.equal(await n({ department: D, state: 'incharge' }), 'C'); assert.equal(await n({ by: 'department' }), 'ACDB');
+});
 test('વધારાનો હવાલો', async () => {
   const t = await base(); assert.equal((await t.vw(`/positions/${t.P.C}/charge`, { holder: 'x' })).s, 403); assert.equal((await t.op(`/positions/${t.P.A}/charge`, { officer_id: t.F.y })).s, 409, 'ભરાયેલી જગ્યાનો હવાલો નહીં');
   assert.equal((await t.op(`/positions/${t.P.C}/charge`, { officer_id: t.F.x, order_ref: 'હ/1', start_date: add(-40) })).s, 200); assert.equal((await t.op(`/positions/${t.P.C}`)).b.charge.name, 'અધિકારીx'); assert.equal((await t.op(`/officers/${t.F.x}`)).b.charges.length, 1);

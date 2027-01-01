@@ -134,6 +134,8 @@ export function createApi({ db, config, getIp }) {
   });
 
   // ---------- ડેશબોર્ડ ----------
+  // ખાલી જગ્યા જેનો હવાલો કોઈ પાસે નથી
+  const NEEDS_CHARGE = 'c.id IS NULL AND NOT EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)', NO_DEPT = '-';
   const PENDING = (col) => `(SELECT json_object('id', o.id, 'number', o.number, 'status', o.status, 'mode', o.mode, 'effective_date', o.effective_date, 'relieved_on', i.relieved_on, 'officer', pf.name, 'to_label', pt.designation || ', ' || pt.place)
       FROM order_items i JOIN orders o ON o.id = i.order_id JOIN officers pf ON pf.id = i.officer_id LEFT JOIN positions pt ON pt.id = i.to_position_id
       WHERE ${col} AND o.status IN ('submitted','approved') AND ${O.OPEN} LIMIT 1)`;
@@ -150,7 +152,9 @@ export function createApi({ db, config, getIp }) {
       retiring: u.role === 'viewer' ? [] : db.all(`SELECT id, name, cadre, ${RETIRE('f')} AS retire FROM officers f WHERE status IN ('active','deputation') AND ${RETIRE('f')} <= date(?, '+6 months') ORDER BY 4 LIMIT 30`, todayIST()),
       charges: n('SELECT COUNT(*) n FROM charges WHERE end_date IS NULL'),
       waiting: n("SELECT COUNT(*) n FROM officers f WHERE status = 'active' AND away_reason = '' AND NOT EXISTS (SELECT 1 FROM postings c WHERE c.officer_id = f.id AND c.end_date IS NULL)"),
-      districts: db.all(`SELECT p.district, COUNT(*) AS total, COUNT(c.id) AS filled FROM positions p ${cur} WHERE p.active = 1 GROUP BY p.district ORDER BY COUNT(*) - COUNT(c.id) DESC, p.district`),
+      charge_needed: n(`SELECT COUNT(*) n FROM positions p ${cur} WHERE p.active = 1 AND ${NEEDS_CHARGE}`),
+      // દરેક જિલ્લા અને વિભાગમાં કુલ, ભરાયેલી અને વધારાના હવાલામાં
+      ...Object.fromEntries([['districts', 'district'], ['departments', 'department']].map(([k, f]) => [k, db.all(`SELECT p.${f} AS name, COUNT(*) AS total, COUNT(c.id) AS filled, COUNT(h.id) AS charge FROM positions p ${cur} LEFT JOIN charges h ON h.position_id = p.id AND h.end_date IS NULL AND c.id IS NULL WHERE p.active = 1 GROUP BY p.${f} ORDER BY p.${f} = '', p.${f}`)])),
       designations: db.all(`SELECT p.designation, COUNT(*) AS total, COUNT(c.id) AS filled FROM positions p ${cur} WHERE p.active = 1 GROUP BY p.designation ORDER BY COUNT(*) DESC, p.designation`),
       vacancies: db.all(`SELECT p.id, p.designation, p.office, p.place, p.district, (SELECT MAX(end_date) FROM postings x WHERE x.position_id = p.id) AS since, ${PENDING('i.to_position_id = p.id')} AS pending
         FROM positions p ${cur} WHERE p.active = 1 AND c.id IS NULL ORDER BY since DESC LIMIT 6`).map((r) => hideDraft(c, unpack(r))),
@@ -298,16 +302,16 @@ export function createApi({ db, config, getIp }) {
     (SELECT g.name FROM postings x JOIN officers g ON g.id = x.officer_id WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_officer,
     (SELECT x.end_reason FROM postings x WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_reason,
     (SELECT json_object('id', h.id, 'name', COALESCE(g.name, h.holder), 'officer_id', h.officer_id, 'order_ref', h.order_ref, 'start_date', h.start_date) FROM charges h LEFT JOIN officers g ON g.id = h.officer_id WHERE h.position_id = p.id AND h.end_date IS NULL) AS charge`;
-  // ખાલી જગ્યા જેનો હવાલો કોઈ પાસે નથી
-  const NEEDS_CHARGE = 'c.id IS NULL AND NOT EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)';
   function positionList(q, pg) {
-    const { w, p } = filters(q, { search: ['p.designation', 'p.office', 'p.place', 'p.district', 'p.code', "COALESCE(f.name,'')", "COALESCE(f.name_en,'')", ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'p.cadre', department: 'p.department', post_type: 'p.post_type' } });
+    const { w, p } = filters(q, { search: ['p.designation', 'p.office', 'p.place', 'p.district', 'p.code', "COALESCE(f.name,'')", "COALESCE(f.name_en,'')", ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'p.cadre', ...(q.department !== NO_DEPT && { department: 'p.department' }), post_type: 'p.post_type' } });
+    if (q.department === NO_DEPT) w.push("p.department = ''");
     w.push(q.state === 'closed' ? 'p.active = 0' : 'p.active = 1');
     if (q.state === 'vacant') w.push('c.id IS NULL');
     if (q.state === 'filled') w.push('c.id IS NOT NULL');
     if (q.state === 'charge') w.push(NEEDS_CHARGE);
+    if (q.state === 'incharge') w.push('c.id IS NULL AND EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)');
     const where = `WHERE ${w.join(' AND ')}`;
-    return { total: db.get(`SELECT COUNT(*) n ${POS_FROM} ${where}`, ...p).n, rows: db.all(`SELECT ${POS_COLS}, ${PENDING('i.to_position_id = p.id')} AS pending ${POS_FROM} ${where} ORDER BY p.district, p.place, p.designation, p.id LIMIT ? OFFSET ?`, ...p, pg.size, pg.off).map(unpack) };
+    return { total: db.get(`SELECT COUNT(*) n ${POS_FROM} ${where}`, ...p).n, rows: db.all(`SELECT ${POS_COLS}, ${PENDING('i.to_position_id = p.id')} AS pending ${POS_FROM} ${where} ORDER BY ${q.by === 'department' ? "p.department = '', p.department, " : ''}p.district, p.place, p.designation, p.id LIMIT ? OFFSET ?`, ...p, pg.size, pg.off).map(unpack) };
   }
   app.get('/positions', (c) => { const q = c.req.query(), r = positionList(q, page(q)); r.rows.forEach((x) => hideDraft(c, x)); return c.json(r); });
   app.get('/positions.csv', role('admin', 'operator', 'approver'), (c) => {
@@ -367,6 +371,13 @@ export function createApi({ db, config, getIp }) {
       return { added, skipped };
     });
     return c.json(r, 201);
+  });
+  // ફિલ્ટર કરેલી યાદીમાં જ્યાં વિભાગ લખ્યો નથી ત્યાં બધે એકસાથે વિભાગ ભરો
+  app.post('/positions/department', role(...EDIT), async (c) => {
+    const b = await body(c), dep = str(b.department, 'વિભાગ', { req: true, max: 120 }), q = b.filters && typeof b.filters === 'object' ? b.filters : {};
+    if (!meta().departments.includes(dep)) throw bad('વિભાગ યાદીમાં નથી');
+    const n = db.tx(() => { const rows = positionList({ ...q, department: NO_DEPT }, { size: 100000, off: 0 }).rows; for (const p of rows) db.run('UPDATE positions SET department = ?, version = version + 1 WHERE id = ?', dep, p.id); if (rows.length) audit(c, 'update', 'position', null, `${rows.length} જગ્યાનો વિભાગ ભર્યો: ${dep}`, { codes: rows.map((p) => p.code).join(', ') }); return rows.length; });
+    return c.json({ updated: n });
   });
   // ભૂલથી ઉમેરાયેલી નોંધ કાઢો. જેનો ઇતિહાસ બની ગયો હોય તે ન કાઢી શકાય.
   app.delete('/officers/:id', role('admin'), (c) => {
