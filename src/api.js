@@ -136,6 +136,9 @@ export function createApi({ db, config, getIp }) {
 
   // ---------- ડેશબોર્ડ ----------
   // ખાલી જગ્યા જેનો હવાલો કોઈ પાસે નથી
+  const CHARGE_COLS = `h.id, h.position_id, h.officer_id, COALESCE(g.name, h.holder) AS name, h.order_ref, h.start_date, h.end_date, h.end_reason, h.end_ref, h.end_order_id, e.number AS end_order_number, p.designation, p.office, p.place, p.district, p.department,
+    (SELECT o.designation || CASE WHEN o.office <> '' THEN ', ' || o.office ELSE '' END || ', ' || o.place FROM postings c JOIN positions o ON o.id = c.position_id WHERE c.officer_id = h.officer_id AND c.end_date IS NULL) AS own`;
+  const CHARGE_FROM = 'FROM charges h JOIN positions p ON p.id = h.position_id LEFT JOIN officers g ON g.id = h.officer_id LEFT JOIN orders e ON e.id = h.end_order_id';
   const NEEDS_CHARGE = 'c.id IS NULL AND NOT EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)', NO_DEPT = '-';
   const PENDING = (col) => `(SELECT json_object('id', o.id, 'number', o.number, 'status', o.status, 'mode', o.mode, 'effective_date', o.effective_date, 'relieved_on', i.relieved_on, 'officer', pf.name, 'to_label', pt.designation || ', ' || pt.place)
       FROM order_items i JOIN orders o ON o.id = i.order_id JOIN officers pf ON pf.id = i.officer_id LEFT JOIN positions pt ON pt.id = i.to_position_id
@@ -218,6 +221,7 @@ export function createApi({ db, config, getIp }) {
     f.current = f.history.find((h) => !h.end_date) ?? null; if (f.current) f.current.fixed = byOrder(f.current);
     f.retire = db.get(`SELECT ${RETIRE('f')} AS d FROM officers f WHERE id = ?`, f.id).d;
     f.charges = db.all('SELECT h.id, h.position_id, h.order_ref, h.start_date, p.designation, p.office, p.place FROM charges h JOIN positions p ON p.id = h.position_id WHERE h.officer_id = ? AND h.end_date IS NULL ORDER BY h.start_date', f.id);
+    f.past_charges = db.all(`SELECT ${CHARGE_COLS} ${CHARGE_FROM} WHERE h.officer_id = ? AND h.end_date IS NOT NULL ORDER BY h.end_date DESC, h.id DESC`, f.id);
     f.pending = unpack(db.get(`SELECT ${PENDING('i.officer_id = f.id')} AS pending FROM officers f WHERE f.id = ?`, f.id)).pending;
     return c.json(hidePii(c.get('user'), hideDraft(c, f)));
   });
@@ -325,6 +329,7 @@ export function createApi({ db, config, getIp }) {
   app.get('/positions/:id', (c) => {
     const p = positionOf(id(c.req.param('id')));
     p.history = db.all(`SELECT c.*, f.name, f.code, o.number AS order_number FROM postings c JOIN officers f ON f.id = c.officer_id LEFT JOIN orders o ON o.id = c.start_order_id WHERE c.position_id = ? ORDER BY c.start_date DESC, c.id DESC`, p.id);
+    p.past_charges = db.all(`SELECT ${CHARGE_COLS} ${CHARGE_FROM} WHERE h.position_id = ? AND h.end_date IS NOT NULL ORDER BY h.end_date DESC, h.id DESC`, p.id);
     return c.json(hideDraft(c, p));
   });
   const positionInput = (b) => ({ code: str(b.code, 'જગ્યા કોડ', { req: true, max: 30 }), designation: str(b.designation, 'પદ', { req: true, max: 120 }), office: str(b.office, 'કચેરી', { max: 300 }), place: str(b.place, 'સ્થળ', { req: true, max: 80 }), district: str(b.district, 'જિલ્લો', { req: true, max: 80 }), cadre: str(b.cadre, 'સંવર્ગ', { max: 60 }), remarks: str(b.remarks, 'નોંધ', { max: 1000, multi: true }),
@@ -333,13 +338,42 @@ export function createApi({ db, config, getIp }) {
   function setCharge(c, p, b) {
     const oid = optId(b.officer_id, 'અધિકારી'), holder = oid ? '' : str(b.holder, 'હવાલો સંભાળનાર', { req: true, max: 300 }), start = date(b.start_date, 'હવાલો ક્યારથી'), name = oid ? officerOf(oid).name : holder;
     if (!p.active || p.officer_id) throw new AppError(409, 'વધારાનો હવાલો માત્ર ખાલી જગ્યાનો હોય');
-    if (p.charge) db.run('UPDATE charges SET end_date = ? WHERE id = ?', todayIST(), p.charge.id);
-    db.run('INSERT INTO charges (position_id,officer_id,holder,order_ref,start_date,created_at) VALUES (?,?,?,?,?,?)', p.id, oid, holder, str(b.order_ref, 'હવાલાનો હુકમ', { max: 300 }), start, nowIso());
+    const ref = str(b.order_ref, 'હવાલાનો હુકમ', { max: 300 }), last = start && start < todayIST() ? start : todayIST();
+    if (p.charge) db.run("UPDATE charges SET end_date = MAX(?, COALESCE(start_date, '')), end_reason = 'હવાલો બીજાને સોંપાયો', end_ref = ? WHERE id = ?", last, ref, p.charge.id);
+    db.run('INSERT INTO charges (position_id,officer_id,holder,order_ref,start_date,created_at) VALUES (?,?,?,?,?,?)', p.id, oid, holder, ref, start, nowIso());
     audit(c, 'update', 'position', p.id, `વધારાનો હવાલો સોંપ્યો: ${postLabel(p)}, ${name}`);
   }
   app.post('/positions/:id/charge', role(...EDIT), async (c) => { const b = await body(c); db.tx(() => setCharge(c, positionOf(id(c.req.param('id'))), b)); return c.json({ ok: true }); });
-  app.delete('/positions/:id/charge', role(...EDIT), (c) => {
-    db.tx(() => { const p = positionOf(id(c.req.param('id'))); if (!p.charge) throw new AppError(409, 'આ જગ્યાનો વધારાનો હવાલો કોઈ પાસે નથી'); db.run('UPDATE charges SET end_date = ? WHERE id = ?', todayIST(), p.charge.id); audit(c, 'update', 'position', p.id, `વધારાનો હવાલો પૂરો કર્યો: ${postLabel(p)}, ${p.charge.name}`); });
+  // ---------- Charge Arrangement: કોની પાસે, ક્યારથી, ક્યારે છોડ્યો ----------
+  function chargeQuery(q) {
+    const { w, p } = filters(q, { search: ['g.name', 'g.name_en', 'g.code', 'h.holder', 'h.order_ref', 'h.end_ref', 'e.number', 'p.designation', 'p.office', 'p.place', 'p.district', EN('type', 'p.designation'), EN('place', 'p.place'), EN('district', 'p.district')].map((x) => `COALESCE(${x},'')`), eq: { designation: 'p.designation', district: 'p.district' } });
+    if (q.department) { w.push('p.department = ?'); p.push(q.department === NO_DEPT ? '' : q.department); }
+    if (q.state !== 'all') w.push(`h.end_date IS ${q.state === 'ended' ? 'NOT ' : ''}NULL`);
+    return [`${CHARGE_FROM} WHERE ${w.join(' AND ') || '1'}`, p];
+  }
+  const CHARGE_ORDER = 'ORDER BY h.end_date IS NOT NULL, h.end_date DESC, h.start_date IS NULL, h.start_date, h.id';
+  app.get('/charges', (c) => {
+    const q = c.req.query(), [f, p] = chargeQuery(q), pg = page(q);
+    return c.json({ total: db.get(`SELECT COUNT(*) n ${f}`, ...p).n, rows: db.all(`SELECT ${CHARGE_COLS} ${f} ${CHARGE_ORDER} LIMIT ? OFFSET ?`, ...p, pg.size, pg.off) });
+  });
+  app.get('/charges.csv', role('admin', 'operator', 'approver'), (c) => {
+    const [f, p] = chargeQuery(c.req.query()), rows = db.all(`SELECT ${CHARGE_COLS} ${f} ${CHARGE_ORDER}`, ...p), days = (r) => (r.start_date ? Math.max(0, Math.round((Date.parse(r.end_date ?? todayIST()) - Date.parse(r.start_date)) / 864e5)) : '');
+    audit(c, 'export', 'position', null, `Charge Arrangement યાદી ડાઉનલોડ કરી (${rows.length})`);
+    return download(c, toCsv(['હવાલો સંભાળનાર', 'મૂળ જગ્યા', 'હવાલાની જગ્યા', 'વિભાગ', 'હવાલો ક્યારથી', 'કેટલા દિવસ', 'હવાલાનો હુકમ', 'હવાલો છોડ્યો તારીખ', 'કેમ છૂટ્યો', 'છોડ્યાનો હુકમ'], rows.map((r) => [r.name, r.own, postLabel(r), r.department, r.start_date, days(r), r.order_ref, r.end_date, r.end_reason, r.end_order_number || r.end_ref])), `charge-arrangement-${todayIST()}.csv`, 'text/csv; charset=utf-8');
+  });
+  // તારીખ અને હુકમ હાથે સુધારો. છોડ્યાની તારીખ ખાલી કરો તો હવાલો ફરી ચાલુ.
+  app.put('/charges/:id', role(...EDIT), async (c) => {
+    const b = await body(c), h = db.get(`SELECT ${CHARGE_COLS} ${CHARGE_FROM} WHERE h.id = ?`, id(c.req.param('id'))); if (!h) throw new AppError(404, 'હવાલાની નોંધ મળી નથી');
+    const o = { start_date: date(b.start_date, 'હવાલો ક્યારથી'), end_date: date(b.end_date, 'હવાલો છોડ્યો તારીખ', { past: true }), order_ref: str(b.order_ref, 'હવાલાનો હુકમ', { max: 300 }), end_ref: str(b.end_ref, 'છોડ્યાનો હુકમ', { max: 300 }) };
+    if (o.end_date && o.start_date && o.end_date < o.start_date) throw bad('હવાલો છોડ્યાની તારીખ શરૂ થયા પછીની હોવી જોઈએ');
+    if (!o.end_date) {
+      const p = positionOf(h.position_id);
+      if (h.end_date && (!p.active || p.officer_id)) throw new AppError(409, 'વધારાનો હવાલો માત્ર ખાલી જગ્યાનો હોય');
+      if (h.end_date && p.charge) throw new AppError(409, `આ જગ્યાનો હવાલો હવે ${p.charge.name} પાસે છે`);
+      if (h.end_date && h.officer_id && officerOf(h.officer_id).status !== 'active') throw new AppError(409, `${h.name} સેવામાં સક્રિય નથી`);
+      Object.assign(o, { end_ref: '', end_reason: '', end_order_id: null });
+    } else if (!h.end_date) o.end_reason = 'હાથે નોંધ્યું';
+    db.tx(() => { db.run(`UPDATE charges SET ${Object.keys(o).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(o), h.id); audit(c, 'update', 'position', h.position_id, `${!o.end_date || h.end_date ? 'વધારાના હવાલાની વિગત સુધારી' : 'વધારાનો હવાલો પૂરો કર્યો'}: ${postLabel(h)}, ${h.name}`, diff(h, o)); });
     return c.json({ ok: true });
   });
   app.post('/positions', role(...EDIT), async (c) => {

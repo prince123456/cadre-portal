@@ -80,6 +80,10 @@ export function checkOrder(db, o) {
     if (o.effective_date < todayIST()) W('અમલની તારીખ વીતી ગઈ છે. મંજૂરી મળતાં જ બદલી લાગુ થશે.');
   }
   if (o.template_lang === 'en') { const left = leftInGujarati(orderData(db, o, 'en')); if (left.length) W(`English ઓર્ડરમાં આ લખાણ ગુજરાતીમાં છે: ${left.slice(0, 5).join(' / ')}`); }
+  for (const i of o.items) {
+    const held = db.all('SELECT p.* FROM charges h JOIN positions p ON p.id = h.position_id WHERE h.officer_id = ? AND h.end_date IS NULL', i.officer_id);
+    if (held.length && i.from) W(`${i.officer.name} પાસેનો વધારાનો હવાલો પણ આ બદલીથી પૂરો થશે: ${held.map(postLabel).join('; ')}`);
+  }
   const vacated = o.items.filter((i) => i.from && !targets.has(i.from.id)).map((i) => ({ position: i.from, officer: i.officer.name }));
   const filled = o.items.filter((i) => i.from && targets.has(i.from.id)).map((i) => ({ position: i.from, officer: i.officer.name, by: targets.get(i.from.id) }));
   return { errors, warnings, vacated, filled };
@@ -120,7 +124,7 @@ function retireDue(db, audit) {
   for (const f of db.all(`SELECT f.id, f.name, ${R} AS d, c.id AS posting, c.position_id FROM officers f LEFT JOIN postings c ON c.officer_id = f.id AND c.end_date IS NULL
     WHERE f.status IN ('active','deputation') AND ${R} < ? AND f.retire_done IS NOT ${R} AND (c.id IS NULL OR c.start_date <= ${R})`, todayIST())) db.tx(() => {
     if (f.posting) db.run("UPDATE postings SET end_date = ?, end_reason = 'નિવૃત્ત' WHERE id = ?", f.d, f.posting);
-    db.run("UPDATE charges SET end_date = MAX(?, COALESCE(start_date, '')) WHERE officer_id = ? AND end_date IS NULL", f.d, f.id);
+    db.run("UPDATE charges SET end_date = MAX(?, COALESCE(start_date, '')), end_reason = 'નિવૃત્ત' WHERE officer_id = ? AND end_date IS NULL", f.d, f.id);
     db.run("UPDATE officers SET status = 'retired', retire_done = ?, version = version + 1 WHERE id = ?", f.d, f.id);
     for (const o of db.all("SELECT DISTINCT o.id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE i.officer_id = ? AND o.status = 'approved' AND o.mode = 'relieve_join'", f.id)) complete(db, o.id);
     const p = f.position_id && db.get('SELECT * FROM positions WHERE id = ?', f.position_id);

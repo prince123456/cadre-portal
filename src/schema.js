@@ -156,6 +156,24 @@ ALTER TABLE templates ADD COLUMN lang TEXT NOT NULL DEFAULT 'gu';
 UPDATE templates SET version = version + 1, body = REPLACE(REPLACE(body, '| હાલની જગ્યા | બદલીથી', '| હાલની જગ્યા | ક્યારથી | બદલીથી'), '{{જૂની_પોસ્ટિંગ}} | {{નવી_પોસ્ટિંગ}}', '{{જૂની_પોસ્ટિંગ}} | {{હાલની_જગ્યાએ_ક્યારથી}} | {{નવી_પોસ્ટિંગ}}')
   WHERE kind = 'text' AND INSTR(body, '| હાલની જગ્યા | બદલીથી') AND INSTR(body, '{{જૂની_પોસ્ટિંગ}} | {{નવી_પોસ્ટિંગ}}');
 INSERT INTO templates (name,kind,lang,body,created_at) SELECT '${ENGLISH_NAME}', 'text', 'en', '${ENGLISH_TEMPLATE.replaceAll("'", "''")}', strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE EXISTS (SELECT 1 FROM users);
+`, `
+-- હવાલો ક્યારે, કેમ અને કયા ઓર્ડરથી છૂટ્યો. અધિકારીની બદલી થાય કે જગ્યા ભરાય તો આપમેળે નોંધાય; તારીખ હાથે પણ સુધારી શકાય.
+ALTER TABLE charges ADD COLUMN end_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE charges ADD COLUMN end_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE charges ADD COLUMN end_order_id INTEGER REFERENCES orders(id);
+DROP TRIGGER posting_ends_charge;
+CREATE TRIGGER posting_ends_charge AFTER INSERT ON postings WHEN NEW.end_date IS NULL BEGIN
+  UPDATE charges SET end_date = MAX(NEW.start_date, COALESCE(start_date, NEW.start_date)), end_reason = 'જગ્યા ભરાઈ', end_order_id = NEW.start_order_id WHERE position_id = NEW.position_id AND end_date IS NULL;
+  UPDATE positions SET vacancy_reason = '' WHERE id = NEW.position_id AND vacancy_reason <> '';
+  UPDATE officers SET away_reason = '', away_since = NULL WHERE id = NEW.officer_id AND (away_reason <> '' OR away_since IS NOT NULL);
+END;
+CREATE TRIGGER moving_ends_charge AFTER UPDATE OF end_date ON postings WHEN NEW.end_date IS NOT NULL AND OLD.end_date IS NULL BEGIN
+  UPDATE charges SET end_date = MAX(NEW.end_date, COALESCE(start_date, NEW.end_date)), end_reason = NEW.end_reason, end_order_id = NEW.end_order_id WHERE officer_id = NEW.officer_id AND end_date IS NULL;
+END;
+DROP TRIGGER leaving_ends_charge;
+CREATE TRIGGER leaving_ends_charge AFTER UPDATE OF status ON officers WHEN NEW.status <> 'active' BEGIN
+  UPDATE charges SET end_date = MAX(date('now','+330 minutes'), COALESCE(start_date, '')), end_reason = 'સેવામાં સક્રિય નથી' WHERE officer_id = NEW.id AND end_date IS NULL;
+END;
 `];
 
 export function migrate(db) {
