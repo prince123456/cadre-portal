@@ -26,7 +26,7 @@ export function loadDemo(db, { operator, approver }) {
   for (let i = 0; i < 100; i++) {
     const f = FIRST[i % 20], l = LAST[(Math.floor(i / 20) + i) % 5];
     offs.push(db.insert('INSERT INTO officers (code,name,name_en,cadre,dob,joined_service,phone,email,created_at) VALUES (?,?,?,?,?,?,?,?,?)', `OFF-${String(i + 1).padStart(3, '0')}`, `${f[0]} ${l[0]}`, `${f[1]} ${l[1]}`, CADRE[0],
-      `${1968 + (i * 7) % 25}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + (i * 5) % 28).padStart(2, '0')}`, `${1998 + (i * 7) % 20}-07-01`, `00000 ${String(10000 + i * 37)}`, `officer${i + 1}@example.invalid`, at));
+      `${+today.slice(0, 4) - 57 + (i * 7) % 25}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + (i * 5) % 28).padStart(2, '0')}`, `${1998 + (i * 7) % 20}-07-01`, `00000 ${String(10000 + i * 37)}`, `officer${i + 1}@example.invalid`, at));
   }
   // શરૂઆતમાં 97 પોસ્ટિંગ પર. નીચે એક અધિકારી છૂટા થાય છે, એટલે અંતે 96 ભરાયેલી, 4 ખાલી અને 4 રાહમાં.
   const empty = new Set([13, 41, 77]), open = posts.filter((_, i) => !empty.has(i));

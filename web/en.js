@@ -865,5 +865,8 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 નિમણૂક તારીખ આગલી પોસ્ટિંગ પૂરી થયા પછીની હોવી જોઈએ = The appointment date must be after the previous posting ended
 {}: હાલના હોદ્દાની નિમણૂક તારીખ સુધારી = {}: corrected the date of appointment to the current post
 {} સાચો નથી = {} is not valid
+નિવૃત્તિની તારીખ પછી જગ્યા આપમેળે ખાલી થાય છે. = The post becomes vacant automatically after the retirement date.
+{}: {} ના રોજ નિવૃત્ત, જગ્યા આપમેળે ખાલી થઈ: {} = {}: retired on {}, post vacated automatically: {}
+{}: {} ના રોજ નિવૃત્ત = {}: retired on {}
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));

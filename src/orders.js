@@ -3,8 +3,10 @@ import { buildData, inspect } from './docs/fields.js';
 import { fill, extractText } from './docs/engine.js';
 import { textToDocx } from './docs/textdoc.js';
 import { sha256 } from './auth.js';
+import { RETIRE } from './reports.js';
 
-export const OPEN = `(CASE WHEN i.to_position_id IS NULL THEN i.relieved_on IS NULL ELSE i.joined_on IS NULL END)`;
+// નિવૃત્ત અથવા સેવા છોડી ગયેલા અધિકારીની બાકી નોંધ હવે બાકી ન ગણાય
+export const OPEN = `((CASE WHEN i.to_position_id IS NULL THEN i.relieved_on IS NULL ELSE i.joined_on IS NULL END) AND NOT EXISTS (SELECT 1 FROM officers gone WHERE gone.id = i.officer_id AND gone.status IN ('retired','left')))`;
 const POS = 'id, code, designation, office, place, district, cadre, active';
 
 export function saveFile(db, name, mime, bytes) {
@@ -104,6 +106,22 @@ const complete = (db, oid) => {
 };
 // અમલની તારીખ આવી ગઈ હોય તેવા મંજૂર ઓર્ડર લાગુ કરે. ગમે તેટલી વાર ચલાવો, અસર એક જ વાર થાય.
 export function applyDue(db, audit) {
+  const n = applyOrders(db, audit); retireDue(db, audit); return n;
+}
+// નિવૃત્તિની તારીખ સુધી અધિકારી ફરજ પર; બીજા દિવસથી તેમની જગ્યા અને તેમની પાસેના વધારાના હવાલા આપમેળે ખાલી.
+function retireDue(db, audit) {
+  const R = RETIRE('f');
+  for (const f of db.all(`SELECT f.id, f.name, ${R} AS d, c.id AS posting, c.position_id FROM officers f LEFT JOIN postings c ON c.officer_id = f.id AND c.end_date IS NULL
+    WHERE f.status IN ('active','deputation') AND ${R} < ? AND f.retire_done IS NOT ${R} AND (c.id IS NULL OR c.start_date <= ${R})`, todayIST())) db.tx(() => {
+    if (f.posting) db.run("UPDATE postings SET end_date = ?, end_reason = 'નિવૃત્ત' WHERE id = ?", f.d, f.posting);
+    db.run("UPDATE charges SET end_date = MAX(?, COALESCE(start_date, '')) WHERE officer_id = ? AND end_date IS NULL", f.d, f.id);
+    db.run("UPDATE officers SET status = 'retired', retire_done = ?, version = version + 1 WHERE id = ?", f.d, f.id);
+    for (const o of db.all("SELECT DISTINCT o.id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE i.officer_id = ? AND o.status = 'approved' AND o.mode = 'relieve_join'", f.id)) complete(db, o.id);
+    const p = f.position_id && db.get('SELECT * FROM positions WHERE id = ?', f.position_id);
+    audit('status', 'officer', f.id, p ? `${f.name}: ${fmtDate(f.d)} ના રોજ નિવૃત્ત, જગ્યા આપમેળે ખાલી થઈ: ${postLabel(p)}` : `${f.name}: ${fmtDate(f.d)} ના રોજ નિવૃત્ત`, { date: f.d });
+  });
+}
+function applyOrders(db, audit) {
   let n = 0;
   for (const o of db.all("SELECT * FROM orders WHERE status = 'approved' AND mode = 'effective_date' AND effective_date <= ? ORDER BY effective_date, id", todayIST())) {
     try {
@@ -144,6 +162,7 @@ export function assertVacant(db, pid, d) {
   return p;
 }
 export function relieve(db, o, i, d) {
+  if (i.officer.status !== 'active') throw new AppError(409, `${i.officer.name} સેવામાં સક્રિય નથી`);
   if (o.status !== 'approved' || o.mode !== 'relieve_join') throw new AppError(409, 'આ ઓર્ડરમાં છૂટા થવાની નોંધ ન કરી શકાય');
   if (i.relieved_on) throw new AppError(409, 'છૂટા થવાની નોંધ થઈ ચૂકી છે');
   const cur = current(db, i.officer_id);
@@ -154,6 +173,7 @@ export function relieve(db, o, i, d) {
   complete(db, o.id);
 }
 export function join(db, o, i, d) {
+  if (i.officer.status !== 'active') throw new AppError(409, `${i.officer.name} સેવામાં સક્રિય નથી`);
   if (o.status !== 'approved' || o.mode !== 'relieve_join' || !i.to_position_id) throw new AppError(409, 'આ ઓર્ડરમાં હાજર થવાની નોંધ ન કરી શકાય');
   if (i.joined_on) throw new AppError(409, 'હાજર થવાની નોંધ થઈ ચૂકી છે');
   if (i.from_position_id && !i.relieved_on) throw new AppError(409, 'પહેલાં જૂની જગ્યાએથી છૂટા થવાની નોંધ કરો');

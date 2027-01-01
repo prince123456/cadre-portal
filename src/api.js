@@ -285,7 +285,8 @@ export function createApi({ db, config, getIp }) {
         if (d < cur.start_date) throw bad('તારીખ હાલની પોસ્ટિંગ શરૂ થયા પછીની હોવી જોઈએ');
         db.run('UPDATE postings SET end_date = ?, end_reason = ? WHERE id = ?', d, STATUS[s], cur.id);
       }
-      db.run('UPDATE officers SET status = ?, version = version + 1 WHERE id = ?', s, f.id);
+      // નિવૃત્તિ તારીખ પછી ફરી સક્રિય કરાય (મુદત વધારો) તો આપમેળે ફરી નિવૃત્ત ન થાય
+      db.run(`UPDATE officers AS f SET status = ?, version = version + 1, retire_done = CASE WHEN ${RETIRE('f')} < ? THEN ${RETIRE('f')} ELSE retire_done END WHERE id = ?`, s, todayIST(), f.id);
       audit(c, 'status', 'officer', f.id, `${f.name}: ${STATUS[f.status]} → ${STATUS[s]}`, { date: d });
     });
     return c.json({ ok: true });

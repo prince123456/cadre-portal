@@ -146,6 +146,9 @@ UPDATE officers SET title = CASE WHEN name LIKE 'Shri %' OR name LIKE 'Shri.%' O
   WHEN name LIKE 'Smt %' OR name LIKE 'Smt.%' OR name LIKE 'Mrs. %' OR name LIKE 'શ્રીમતી %' THEN 'Mrs.'
   WHEN name LIKE 'Kum %' OR name LIKE 'Kum.%' OR name LIKE 'Miss %' OR name LIKE 'Miss.%' OR name LIKE 'Ms %' OR name LIKE 'Ms.%' OR name LIKE 'કુ. %' THEN 'Ms.' ELSE '' END;
 UPDATE officers SET deputation = away_reason WHERE status = 'deputation';
+`, `
+-- કઈ નિવૃત્તિ તારીખ માટે આપમેળે નિવૃત્તિ થઈ ગઈ. મુદત વધારો મળે અને ફરી સક્રિય કરાય તો એ જ તારીખે ફરી નિવૃત્ત ન થાય.
+ALTER TABLE officers ADD COLUMN retire_done TEXT;
 `];
 
 export function migrate(db) {
