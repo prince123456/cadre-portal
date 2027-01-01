@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { zipSync, strToU8 } from 'fflate';
-import { readUpload } from '../src/docs/upload.js'; import { fill, extractText } from '../src/docs/engine.js'; import { textToDocx, DEFAULT_TEMPLATE } from '../src/docs/textdoc.js'; import { sampleData, inspect } from '../src/docs/fields.js';
+import { readUpload } from '../src/docs/upload.js'; import { fill, extractText } from '../src/docs/engine.js'; import { textToDocx, DEFAULT_TEMPLATE, ENGLISH_TEMPLATE } from '../src/docs/textdoc.js'; import { sampleData, inspect } from '../src/docs/fields.js';
 const fx = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/${n}`, import.meta.url)));
 const A = 'નમૂના અધિકારી એક', B = 'નમૂના અધિકારી બે';
 for (const k of ['docx', 'odt', 'pptx', 'odp', 'xlsx', 'ods']) test(`મૂળ લેઆઉટ: .${k} માં બંને અધિકારી ભરાય`, () => {
@@ -30,4 +30,8 @@ test('ખોટી અને જોખમી ફાઇલ નકારાય', (
   assert.throws(() => readUpload('a.docx', zipSync({ 'word/document.xml': strToU8('<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>') })), /અસુરક્ષિત/);
   assert.throws(() => readUpload('a.docx', zipSync({ 'word/document.xml': strToU8('<x/>'), 'word/vbaProject.bin': strToU8('x') })), /મેક્રો/);
   assert.throws(() => readUpload('a.docx', zipSync({ 'word/document.xml': new Uint8Array(41e6) })), /બહુ મોટી/);
+});
+test('English ઓર્ડર: કોષ્ટક, ક્યારથી, અને ક્યાંય ગુજરાતી નહીં', () => {
+  assert.deepEqual(inspect(ENGLISH_TEMPLATE).unknown, []); const t = extractText(fill(textToDocx(ENGLISH_TEMPLATE), 'docx', [], sampleData('en')), 'docx');
+  assert.match(t, /1 \| Mr\. Sample One \| Deputy Director, District Office, Sampletown \| 01\/06\/2023 \| Assistant Director, District Office, Exampleville/); assert.ok(t.includes('Mrs. Sample Two')); assert.doesNotMatch(t, /[\u0A80-\u0AFF{}]/);
 });

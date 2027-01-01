@@ -1,5 +1,5 @@
 import { AppError, bad, nowIso, todayIST, fmtDate, postLabel, isDate } from './util.js';
-import { buildData, inspect } from './docs/fields.js';
+import { buildData, inspect, leftInGujarati } from './docs/fields.js';
 import { fill, extractText } from './docs/engine.js';
 import { textToDocx } from './docs/textdoc.js';
 import { sha256 } from './auth.js';
@@ -23,13 +23,15 @@ export function loadFile(db, fid) {
 }
 
 export function getOrder(db, oid) {
-  const o = db.get(`SELECT o.*, t.name AS template_name, t.kind AS template_kind, c.name AS created_name, s.name AS submitted_name, r.name AS reviewed_name,
+  const o = db.get(`SELECT o.*, t.name AS template_name, t.kind AS template_kind, t.lang AS template_lang, c.name AS created_name, s.name AS submitted_name, r.name AS reviewed_name,
     f.name AS file_name, f.sha256 AS file_sha256 FROM orders o JOIN templates t ON t.id = o.template_id JOIN users c ON c.id = o.created_by
     LEFT JOIN users s ON s.id = o.submitted_by LEFT JOIN users r ON r.id = o.reviewed_by LEFT JOIN files f ON f.id = o.file_id WHERE o.id = ?`, oid);
   if (!o) throw new AppError(404, 'ઓર્ડર મળ્યો નથી');
   const pos = (pid) => (pid ? db.get(`SELECT ${POS} FROM positions WHERE id = ?`, pid) : null);
   o.items = db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY seq', oid).map((i) => ({
-    ...i, officer: db.get('SELECT id, code, name, name_en, cadre, status FROM officers WHERE id = ?', i.officer_id), from: pos(i.from_position_id), to: pos(i.to_position_id),
+    ...i, officer: db.get('SELECT id, code, title, name, name_en, cadre, status FROM officers WHERE id = ?', i.officer_id), from: pos(i.from_position_id), to: pos(i.to_position_id),
+    // જૂની જગ્યાએ ક્યારથી: આ ઓર્ડરથી પૂરી થયેલી પોસ્ટિંગ, નહીં તો ત્યાંની છેલ્લી પોસ્ટિંગ
+    since: i.from_position_id ? db.get('SELECT start_date AS d FROM postings WHERE officer_id = ? AND position_id = ? ORDER BY end_order_id IS ? DESC, end_date IS NULL DESC, start_date DESC LIMIT 1', i.officer_id, i.from_position_id, oid)?.d ?? null : null,
   }));
   return o;
 }
@@ -77,11 +79,15 @@ export function checkOrder(db, o) {
     if (o.effective_date < o.order_date) W('અમલની તારીખ ઓર્ડરની તારીખ પહેલાંની છે');
     if (o.effective_date < todayIST()) W('અમલની તારીખ વીતી ગઈ છે. મંજૂરી મળતાં જ બદલી લાગુ થશે.');
   }
+  if (o.template_lang === 'en') { const left = leftInGujarati(orderData(db, o, 'en')); if (left.length) W(`English ઓર્ડરમાં આ લખાણ ગુજરાતીમાં છે: ${left.slice(0, 5).join(' / ')}`); }
   const vacated = o.items.filter((i) => i.from && !targets.has(i.from.id)).map((i) => ({ position: i.from, officer: i.officer.name }));
   const filled = o.items.filter((i) => i.from && targets.has(i.from.id)).map((i) => ({ position: i.from, officer: i.officer.name, by: targets.get(i.from.id) }));
   return { errors, warnings, vacated, filled };
 }
 
+// પદ, કચેરી, સ્થળ વગેરેનાં અંગ્રેજી નામ "સંચાલન" ની યાદીઓમાંથી
+const english = (db) => { const m = new Map(db.all("SELECT gu, en FROM terms WHERE en <> ''").map((r) => [r.gu, r.en])); return (v) => m.get(v) ?? v; };
+const orderData = (db, o, lang) => buildData(o, o.items, lang === 'en' ? english(db) : undefined);
 export const templateBytes = (db, t) => (t.kind === 'text' ? textToDocx(t.body) : loadFile(db, t.file_id).bytes);
 export const outKind = (t) => (t.kind === 'text' ? 'docx' : t.kind);
 export function renderTemplate(db, t, data) {
@@ -98,7 +104,7 @@ export function checkTemplate(db, t) {
 export function renderOrder(db, o) {
   const t = db.get('SELECT * FROM templates WHERE id = ?', o.template_id), kind = outKind(t);
   const safe = (o.number || `draft-${o.id}`).replace(/[^\p{L}\p{M}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '');
-  return { bytes: renderTemplate(db, t, buildData(o, o.items)), kind, name: `transfer-order-${safe}.${kind}` };
+  return { bytes: renderTemplate(db, t, orderData(db, o, t.lang)), kind, name: `transfer-order-${safe}.${kind}` };
 }
 
 const complete = (db, oid) => {

@@ -48,8 +48,8 @@ export const DEFAULT_TEMPLATE = `# કચેરી આદેશ
 
 વહીવટી હિતમાં નીચે જણાવેલ {{કુલ_અધિકારી}} અધિકારી/અધિકારીઓની તેમના નામ સામે દર્શાવેલ જગ્યાએ બદલી કરવામાં આવે છે. આ હુકમનો અમલ {{અમલ}} ગણાશે.
 
-| ક્રમ | અધિકારીનું નામ | હાલની જગ્યા | બદલીથી નિમણૂકની જગ્યા | શેરો |
-| {{ક્રમ}} | {{અધિકારી_નામ}} ({{અધિકારી_કોડ}}) | {{જૂની_પોસ્ટિંગ}} | {{નવી_પોસ્ટિંગ}} | {{શેરો}} |
+| ક્રમ | અધિકારીનું નામ | હાલની જગ્યા | ક્યારથી | બદલીથી નિમણૂકની જગ્યા | શેરો |
+| {{ક્રમ}} | {{અધિકારી_નામ}} ({{અધિકારી_કોડ}}) | {{જૂની_પોસ્ટિંગ}} | {{હાલની_જગ્યાએ_ક્યારથી}} | {{નવી_પોસ્ટિંગ}} | {{શેરો}} |
 
 {{નોંધ}}
 
@@ -58,3 +58,26 @@ export const DEFAULT_TEMPLATE = `# કચેરી આદેશ
 
 નકલ રવાના:
 {{નકલ_રવાના}}`;
+
+export const ENGLISH_TEMPLATE = `# GOVERNMENT OF GUJARAT
+^ (Write the name and address of the department here)
+^ **TRANSFER ORDER**
+
+Order No.: {{order_no}}
+> Date: {{order_date}}
+
+**Subject: {{subject}}**
+
+In the administrative interest, the following {{total}} officer(s) are hereby transferred and posted as shown against their names. This order shall take effect {{effect}}.
+
+| Sr. | Name of Officer | Present Post | In Present Post Since | Transferred and Posted As | Remarks |
+| {{sr}} | {{officer_name}} | {{old_posting}} | {{old_since}} | {{new_posting}} | {{remarks}} |
+
+{{note}}
+
+> **{{signatory_name}}**
+> {{signatory_post}}
+
+Copy to:
+{{copies_to}}`;
+export const ENGLISH_NAME = 'Transfer Order (English, with table)';

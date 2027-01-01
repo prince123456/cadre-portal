@@ -7,7 +7,7 @@ import { AppError, bad, nowIso, todayIST, fmtDate, str, date, id, optId, oneOf, 
 import { FIELDS, lookup, sampleData } from './docs/fields.js';
 import { extractText } from './docs/engine.js';
 import { readUpload, MIME } from './docs/upload.js';
-import { DEFAULT_TEMPLATE } from './docs/textdoc.js';
+import { DEFAULT_TEMPLATE, ENGLISH_TEMPLATE, ENGLISH_NAME } from './docs/textdoc.js';
 import { parseCsv, toCsv, IMPORT_COLUMNS } from './csv.js';
 import { reports, RETIRE } from './reports.js';
 import * as B from './backup.js';
@@ -74,6 +74,7 @@ export function createApi({ db, config, getIp }) {
       const add = (u, n, r, hash) => db.insert('INSERT INTO users (username,name,role,pw_hash,created_at) VALUES (?,?,?,?,?)', u, n, r, hash, nowIso());
       const adminId = add(username, name, 'admin', h);
       db.run('INSERT INTO templates (name,kind,body,created_at) VALUES (?,?,?,?)', 'સામાન્ય બદલી હુકમ (કોષ્ટક)', 'text', DEFAULT_TEMPLATE, nowIso());
+      db.run("INSERT INTO templates (name,kind,lang,body,created_at) VALUES (?,'text','en',?,?)", ENGLISH_NAME, ENGLISH_TEMPLATE, nowIso());
       log({ id: adminId, username, role: 'admin' }, ip, 'setup', 'system', null, 'પોર્ટલ શરૂ કર્યું');
     });
     return c.json({ ok: true });
@@ -596,7 +597,7 @@ export function createApi({ db, config, getIp }) {
     if (!Array.isArray(v) || v.length > 60) throw bad('ફીલ્ડની ગોઠવણી સાચી નથી');
     return v.map((m) => { const f = lookup(String(m?.field ?? '')), find = typeof m?.find === 'string' ? m.find.trim() : ''; if (!f || !find || find.length > 300) throw bad('દરેક ગોઠવણીમાં લખાણ અને ફીલ્ડ બંને આપો'); return { find, field: f.key }; }).sort((a, b) => b.find.length - a.find.length);
   };
-  app.get('/templates', (c) => c.json({ rows: db.all('SELECT t.id, t.name, t.kind, t.active, t.version, t.created_at, f.name AS file_name, (SELECT COUNT(*) FROM orders o WHERE o.template_id = t.id) AS used FROM templates t LEFT JOIN files f ON f.id = t.file_id ORDER BY t.active DESC, t.id DESC') }));
+  app.get('/templates', (c) => c.json({ rows: db.all('SELECT t.id, t.name, t.kind, t.lang, t.active, t.version, t.created_at, f.name AS file_name, (SELECT COUNT(*) FROM orders o WHERE o.template_id = t.id) AS used FROM templates t LEFT JOIN files f ON f.id = t.file_id ORDER BY t.active DESC, t.id DESC') }));
   app.get('/templates/:id', role(...EDIT, 'approver'), (c) => {
     const t = templateOf(id(c.req.param('id')));
     t.mappings = JSON.parse(t.mappings); t.file = t.file_id ? db.get('SELECT name, size, mime FROM files WHERE id = ?', t.file_id) : null;
@@ -605,6 +606,7 @@ export function createApi({ db, config, getIp }) {
     return c.json(t);
   });
   app.get('/templates/:id/file', role(...EDIT, 'approver'), (c) => { const t = templateOf(id(c.req.param('id'))); if (!t.file_id) throw new AppError(404, 'ફાઇલ નથી'); const f = O.loadFile(db, t.file_id); return download(c, f.bytes, f.name, f.mime); });
+  const langOf = (s) => (/[A-Za-z]{3}/.test(s) && !/[\u0A80-\u0AFF]/.test(s) ? 'en' : 'gu'); // અપલોડ કરેલા ફોર્મેટની ભાષા લખાણ પરથી
   app.post('/templates', role(...EDIT), async (c) => {
     const f = await c.req.formData().catch(() => { throw bad('ખોટી વિનંતી'); });
     const file = f.get('file'), extra = f.get('text');
@@ -617,7 +619,7 @@ export function createApi({ db, config, getIp }) {
     } else if (!t.body) throw bad('ફાઇલ પસંદ કરો અથવા લખાણ લખો');
     const nid = db.tx(() => {
       const fid = bytes ? O.saveFile(db, str(file.name, 'ફાઇલ નામ', { max: 200 }).replace(/[\\/]/g, '_'), MIME[up.ext], bytes) : null;
-      const n = db.insert('INSERT INTO templates (name,kind,file_id,body,created_at) VALUES (?,?,?,?,?)', t.name, t.kind, fid, t.body, nowIso());
+      const n = db.insert('INSERT INTO templates (name,kind,file_id,body,lang,created_at) VALUES (?,?,?,?,?,?)', t.name, t.kind, fid, t.body, langOf((up?.text ?? t.body).replace(/\{\{[^}]*\}\}/g, '')), nowIso());
       audit(c, 'create', 'template', n, `ઓર્ડર ફોર્મેટ ઉમેર્યો: ${t.name}${bytes ? ` (${file.name})` : ''}`);
       return n;
     });
@@ -625,13 +627,13 @@ export function createApi({ db, config, getIp }) {
   });
   app.put('/templates/:id', role(...EDIT), async (c) => {
     const b = await body(c), t = templateOf(id(c.req.param('id')));
-    const o = { name: str(b.name, 'ફોર્મેટનું નામ', { req: true, max: 120 }), mappings: JSON.stringify(mapInput(b.mappings)), active: b.active === false || b.active === 0 ? 0 : 1 };
+    const o = { name: str(b.name, 'ફોર્મેટનું નામ', { req: true, max: 120 }), mappings: JSON.stringify(mapInput(b.mappings)), active: b.active === false || b.active === 0 ? 0 : 1, lang: b.lang === undefined ? t.lang : oneOf(b.lang, ['gu', 'en'], 'ભાષા') };
     if (t.kind === 'text') o.body = str(b.body, 'લખાણ', { req: true, max: 100000, multi: true });
     db.tx(() => { updateRow('templates', t.id, o, b.version); audit(c, 'update', 'template', t.id, `ઓર્ડર ફોર્મેટ સુધાર્યો: ${o.name}`, diff(t, o)); });
     return c.json({ ok: true });
   });
   const docResponse = (c, r, asText) => (asText ? c.json({ kind: r.kind, name: r.name, text: extractText(r.bytes, r.kind) }) : download(c, r.bytes, r.name, MIME[r.kind]));
-  app.get('/templates/:id/preview', role(...EDIT, 'approver'), (c) => { const t = templateOf(id(c.req.param('id'))), k = O.outKind(t); return docResponse(c, { bytes: O.renderTemplate(db, t, sampleData()), kind: k, name: `sample.${k}` }, c.req.query('as') === 'text'); });
+  app.get('/templates/:id/preview', role(...EDIT, 'approver'), (c) => { const t = templateOf(id(c.req.param('id'))), k = O.outKind(t); return docResponse(c, { bytes: O.renderTemplate(db, t, sampleData(t.lang)), kind: k, name: `sample.${k}` }, c.req.query('as') === 'text'); });
 
   // ---------- ટ્રાન્સફર ઓર્ડર ----------
   app.get('/orders', (c) => {

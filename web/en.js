@@ -871,6 +871,10 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 ખાલી જગ્યાઓ જેનો હવાલો કોઈને સોંપવાનો બાકી છે = Vacant posts whose charge has not been given to anyone
 આ ફિલ્ટર પ્રમાણે કોઈ જગ્યાનો હવાલો સોંપવાનો બાકી નથી. = No post needs a charge arrangement under this filter.
 હા = Yes
+ત્યાં ક્યારથી = In that post since
+ભાષા = Language
+ઓર્ડરમાં નામ અને જગ્યાની ભાષા = Language of names and posts in the order
+English ઓર્ડરમાં આ લખાણ ગુજરાતીમાં છે: {} = This text is in Gujarati in the English order: {}
 ભરાયેલી જગ્યા = Filled posts
 વધારાના હવાલામાં = In additional charge
 હવાલામાં = In-charge

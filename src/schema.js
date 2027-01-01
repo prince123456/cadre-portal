@@ -1,4 +1,5 @@
 import { DISTRICTS, SINGLE_TYPES, TYPES, CADRES } from './gujarat.js';
+import { ENGLISH_TEMPLATE, ENGLISH_NAME } from './docs/textdoc.js';
 
 // દરેક માઇગ્રેશન એક જ વાર, ક્રમમાં ચાલે છે. જૂનું માઇગ્રેશન ક્યારેય ન બદલવું; નવું ઉમેરવું.
 export const MIGRATIONS = [`
@@ -149,6 +150,12 @@ UPDATE officers SET deputation = away_reason WHERE status = 'deputation';
 `, `
 -- કઈ નિવૃત્તિ તારીખ માટે આપમેળે નિવૃત્તિ થઈ ગઈ. મુદત વધારો મળે અને ફરી સક્રિય કરાય તો એ જ તારીખે ફરી નિવૃત્ત ન થાય.
 ALTER TABLE officers ADD COLUMN retire_done TEXT;
+`, `
+-- ઓર્ડર ફોર્મેટની ભાષા. ચાલુ પોર્ટલમાં English કોષ્ટકવાળો ફોર્મેટ અને મૂળ ગુજરાતી ફોર્મેટમાં "ક્યારથી" કૉલમ ઉમેરો.
+ALTER TABLE templates ADD COLUMN lang TEXT NOT NULL DEFAULT 'gu';
+UPDATE templates SET version = version + 1, body = REPLACE(REPLACE(body, '| હાલની જગ્યા | બદલીથી', '| હાલની જગ્યા | ક્યારથી | બદલીથી'), '{{જૂની_પોસ્ટિંગ}} | {{નવી_પોસ્ટિંગ}}', '{{જૂની_પોસ્ટિંગ}} | {{હાલની_જગ્યાએ_ક્યારથી}} | {{નવી_પોસ્ટિંગ}}')
+  WHERE kind = 'text' AND INSTR(body, '| હાલની જગ્યા | બદલીથી') AND INSTR(body, '{{જૂની_પોસ્ટિંગ}} | {{નવી_પોસ્ટિંગ}}');
+INSERT INTO templates (name,kind,lang,body,created_at) SELECT '${ENGLISH_NAME}', 'text', 'en', '${ENGLISH_TEMPLATE.replaceAll("'", "''")}', strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE EXISTS (SELECT 1 FROM users);
 `];
 
 export function migrate(db) {
