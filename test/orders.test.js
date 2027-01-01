@@ -1,3 +1,4 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { base, add } from './helper.js';
 test('English ફોર્મેટ: યાદીનાં અંગ્રેજી નામ અને જૂની જગ્યાએ ક્યારથી', async () => {
   const t = await base(), en = (await t.op('/templates')).b.rows.find((r) => r.lang === 'en'); assert.ok(en);
   for (const [k, gu, e] of [['type', 'પદA', 'Post A'], ['type', 'પદC', 'Post C'], ['office', 'કચેરી', 'Office'], ['place', 'સ્થળA', 'Place A'], ['place', 'સ્થળC', 'Place C'], ['district', 'જિલ્લો', 'District']]) t.db.run('UPDATE terms SET en = ? WHERE kind = ? AND gu = ?', e, k, gu);
