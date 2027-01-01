@@ -296,21 +296,25 @@ export function createApi({ db, config, getIp }) {
   const POS_FROM = `FROM positions p LEFT JOIN postings c ON c.position_id = p.id AND c.end_date IS NULL LEFT JOIN officers f ON f.id = c.officer_id`;
   const POS_COLS = `p.*, f.id AS officer_id, f.name AS officer_name, f.code AS officer_code, c.start_date AS since, (SELECT MAX(end_date) FROM postings x WHERE x.position_id = p.id) AS vacant_since,
     (SELECT g.name FROM postings x JOIN officers g ON g.id = x.officer_id WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_officer,
+    (SELECT x.end_reason FROM postings x WHERE x.position_id = p.id AND x.end_date IS NOT NULL ORDER BY x.end_date DESC, x.id DESC LIMIT 1) AS last_reason,
     (SELECT json_object('id', h.id, 'name', COALESCE(g.name, h.holder), 'officer_id', h.officer_id, 'order_ref', h.order_ref, 'start_date', h.start_date) FROM charges h LEFT JOIN officers g ON g.id = h.officer_id WHERE h.position_id = p.id AND h.end_date IS NULL) AS charge`;
+  // ખાલી જગ્યા જેનો હવાલો કોઈ પાસે નથી
+  const NEEDS_CHARGE = 'c.id IS NULL AND NOT EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)';
   function positionList(q, pg) {
     const { w, p } = filters(q, { search: ['p.designation', 'p.office', 'p.place', 'p.district', 'p.code', "COALESCE(f.name,'')", "COALESCE(f.name_en,'')", ...EN_POS], eq: { designation: 'p.designation', district: 'p.district', place: 'p.place', cadre: 'p.cadre', department: 'p.department', post_type: 'p.post_type' } });
     w.push(q.state === 'closed' ? 'p.active = 0' : 'p.active = 1');
     if (q.state === 'vacant') w.push('c.id IS NULL');
     if (q.state === 'filled') w.push('c.id IS NOT NULL');
+    if (q.state === 'charge') w.push(NEEDS_CHARGE);
     const where = `WHERE ${w.join(' AND ')}`;
     return { total: db.get(`SELECT COUNT(*) n ${POS_FROM} ${where}`, ...p).n, rows: db.all(`SELECT ${POS_COLS}, ${PENDING('i.to_position_id = p.id')} AS pending ${POS_FROM} ${where} ORDER BY p.district, p.place, p.designation, p.id LIMIT ? OFFSET ?`, ...p, pg.size, pg.off).map(unpack) };
   }
   app.get('/positions', (c) => { const q = c.req.query(), r = positionList(q, page(q)); r.rows.forEach((x) => hideDraft(c, x)); return c.json(r); });
   app.get('/positions.csv', role('admin', 'operator', 'approver'), (c) => {
     const q = c.req.query(), rows = positionList(q, { size: 100000, off: 0 }).rows;
-    audit(c, 'export', 'position', null, `${q.state === 'vacant' ? 'વેકન્સી' : 'જગ્યાઓની'} યાદી ડાઉનલોડ કરી (${rows.length})`);
-    const b = toCsv(['જગ્યા કોડ', 'પદ', 'કચેરી', 'સ્થળ', 'જિલ્લો', 'સંવર્ગ', 'હાલના અધિકારી', 'ક્યારથી', 'ખાલી ક્યારથી', 'છેલ્લા અધિકારી'], rows.map((r) => [r.code, r.designation, r.office, r.place, r.district, r.cadre, r.officer_name ?? 'ખાલી', r.since, r.officer_name ? '' : r.vacant_since, r.last_officer]));
-    return download(c, b, `${q.state === 'vacant' ? 'vacancies' : 'positions'}-${todayIST()}.csv`, 'text/csv; charset=utf-8');
+    audit(c, 'export', 'position', null, `${{ vacant: 'વેકન્સી', charge: 'Charge arrangement needed' }[q.state] ?? 'જગ્યાઓની'} યાદી ડાઉનલોડ કરી (${rows.length})`);
+    const b = toCsv(['જગ્યા કોડ', 'પદ', 'કચેરી', 'સ્થળ', 'જિલ્લો', 'વિભાગ', 'સંવર્ગ', 'હાલના અધિકારી', 'ક્યારથી', 'ખાલી ક્યારથી', 'ખાલી રહેવાનું કારણ', 'છેલ્લા અધિકારી', 'વધારાનો હવાલો કોની પાસે'], rows.map((r) => [r.code, r.designation, r.office, r.place, r.district, r.department, r.cadre, r.officer_name ?? 'ખાલી', r.since, ...(r.officer_name ? ['', ''] : [r.vacant_since, r.vacancy_reason || r.last_reason]), r.last_officer, r.charge?.name ?? '']));
+    return download(c, b, `${{ vacant: 'vacancies', charge: 'charge-arrangement-needed' }[q.state] ?? 'positions'}-${todayIST()}.csv`, 'text/csv; charset=utf-8');
   });
   const positionOf = (pid) => { const p = db.get(`SELECT ${POS_COLS}, ${PENDING('i.to_position_id = p.id')} AS pending ${POS_FROM} WHERE p.id = ?`, pid); if (!p) throw new AppError(404, 'જગ્યા મળી નથી'); return unpack(p); };
   app.get('/positions/:id', (c) => {

@@ -42,6 +42,12 @@ test('રોજનો બેકઅપ, ખાલી કરવું અને �
   // એ જ બેકઅપ તદ્દન નવા પોર્ટલમાં પણ ભરાય
   for (const n of [t, e]) { const r = await n.admin('/restore', { password: PW, data }); assert.equal(r.s, 200, r.b.error); for (const f of r.b.files) { assert.equal((await n.admin(`/restore/files/${f.id}`, z[`restore/files/${f.id}`], 'POST')).s, 200); } assert.deepEqual(snap(n.db), before); assert.equal((await n.admin('/boot')).b.user.username, 'boss'); }
 });
+test('Charge arrangement needed', async () => {
+  const t = await base(), need = async () => (await t.vw('/positions?state=charge')).b.rows.map((r) => r.code).sort().join(''), rep = async () => (await t.op('/reports', { source: 'positions', columns: ['code'], filters: [{ field: 'charge_needed', op: 'eq', value: ['હા'] }] })).b.total;
+  assert.equal(await need(), 'CD'); assert.equal(await rep(), 2); await t.op(`/positions/${t.P.C}/charge`, { officer_id: t.F.x }); assert.equal(await need(), 'D'); assert.equal(await rep(), 1);
+  await t.op(`/officers/${t.F.x}/status`, { status: 'retired', date: today }); assert.equal(await need(), 'ACD', 'નિવૃત્ત થતાં પોતાની જગ્યા અને હવાલાની જગ્યા બંને આવે'); assert.equal((await t.op('/positions?state=charge')).b.rows.find((r) => r.code === 'A').last_reason, 'નિવૃત્ત');
+  const r = await t.op('/positions.csv?state=charge'); assert.match(r.h.get('content-disposition'), /charge-arrangement-needed/); await t.op(`/positions/${t.P.D}/charge`, { holder: 'બહારના' }); assert.equal(await need(), 'AC');
+});
 test('વધારાનો હવાલો', async () => {
   const t = await base(); assert.equal((await t.vw(`/positions/${t.P.C}/charge`, { holder: 'x' })).s, 403); assert.equal((await t.op(`/positions/${t.P.A}/charge`, { officer_id: t.F.y })).s, 409, 'ભરાયેલી જગ્યાનો હવાલો નહીં');
   assert.equal((await t.op(`/positions/${t.P.C}/charge`, { officer_id: t.F.x, order_ref: 'હ/1', start_date: add(-40) })).s, 200); assert.equal((await t.op(`/positions/${t.P.C}`)).b.charge.name, 'અધિકારીx'); assert.equal((await t.op(`/officers/${t.F.x}`)).b.charges.length, 1);

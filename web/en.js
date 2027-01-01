@@ -868,5 +868,9 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 નિવૃત્તિની તારીખ પછી જગ્યા આપમેળે ખાલી થાય છે. = The post becomes vacant automatically after the retirement date.
 {}: {} ના રોજ નિવૃત્ત, જગ્યા આપમેળે ખાલી થઈ: {} = {}: retired on {}, post vacated automatically: {}
 {}: {} ના રોજ નિવૃત્ત = {}: retired on {}
+ખાલી જગ્યાઓ જેનો હવાલો કોઈને સોંપવાનો બાકી છે = Vacant posts whose charge has not been given to anyone
+આ ફિલ્ટર પ્રમાણે કોઈ જગ્યાનો હવાલો સોંપવાનો બાકી નથી. = No post needs a charge arrangement under this filter.
+હા = Yes
+ના = No
 `;
 export const EN = Object.fromEntries(LINES.trim().split('\n').map((l) => { const i = l.indexOf(' = '); return [l.slice(0, i), l.slice(i + 3)]; }));
