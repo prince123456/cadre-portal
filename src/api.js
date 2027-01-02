@@ -139,8 +139,14 @@ export function createApi({ db, config, getIp }) {
   const CHARGE_COLS = `h.id, h.position_id, h.officer_id, COALESCE(g.name, h.holder) AS name, h.order_ref, h.start_date, h.end_date, h.end_reason, h.end_ref, h.end_order_id, e.number AS end_order_number, p.designation, p.office, p.place, p.district, p.department,
     (SELECT o.designation || CASE WHEN o.office <> '' THEN ', ' || o.office ELSE '' END || ', ' || o.place FROM postings c JOIN positions o ON o.id = c.position_id WHERE c.officer_id = h.officer_id AND c.end_date IS NULL) AS own`;
   const CHARGE_FROM = 'FROM charges h JOIN positions p ON p.id = h.position_id LEFT JOIN officers g ON g.id = h.officer_id LEFT JOIN orders e ON e.id = h.end_order_id';
-  // ફરજ મોકૂફી "પોસ્ટિંગ વગર હોવાનું કારણ" માં ગુજરાતી કે અંગ્રેજીમાં લખાય છે
-  const SUSPENDED = `(f.status IN ('active','deputation') AND (${['suspen', 'સસ્પે', 'મોકૂફ', 'મોકુફ'].map((x) => `f.away_reason LIKE '%${x}%'`).join(' OR ')}) AND f.away_reason NOT LIKE '%revok%' AND f.away_reason NOT LIKE '%reinstat%')`;
+  // ફરજ મોકૂફી અધિકારીની કોઈ પણ વિગતમાં ગુજરાતી કે અંગ્રેજીમાં લખેલી હોઈ શકે. "અન્ય વિગતો" viewer ને દેખાતી નથી, તેથી તેમના માટે તેમાંથી ન શોધાય.
+  const SUSP_ON = /suspen[ds]|suspenc|સસ્પે|મોકૂફ|મોકુફ/i, SUSP_OFF = /revok|reinstat|પુનઃ|પુન:|(^|\s)રદ/i;
+  function suspended(viewer) {
+    const keys = ['away_reason', 'post', 'deputation', ...(viewer ? [] : ['remarks'])];
+    return db.all(`SELECT f.id, f.code, f.title, f.name, f.cadre, f.away_reason, f.away_since, f.deputation, f.remarks, p.designation, p.office, p.place, l.end_date AS left_on, CASE WHEN l.end_date IS NULL THEN p.designation || ' ' || p.office || ' ' || p.place || ' ' || p.remarks END AS post FROM officers f
+      LEFT JOIN postings l ON l.id = (SELECT x.id FROM postings x WHERE x.officer_id = f.id ORDER BY x.end_date IS NULL DESC, x.end_date DESC, x.id DESC LIMIT 1) LEFT JOIN positions p ON p.id = l.position_id WHERE f.status IN ('active','deputation') ORDER BY f.away_since IS NULL, f.away_since, f.name`)
+      .flatMap(({ deputation, remarks, post, away_reason, ...f }) => { const v = { deputation, remarks, post, away_reason }, k = keys.find((x) => SUSP_ON.test(v[x] ?? '') && !SUSP_OFF.test(v[x])); return k ? [{ ...f, away_since: k === 'away_reason' ? f.away_since : null, detail: v[k] }] : []; });
+  }
   const NEEDS_CHARGE = 'c.id IS NULL AND NOT EXISTS (SELECT 1 FROM charges nc WHERE nc.position_id = p.id AND nc.end_date IS NULL)', NO_DEPT = '-';
   const PENDING = (col) => `(SELECT json_object('id', o.id, 'number', o.number, 'status', o.status, 'mode', o.mode, 'effective_date', o.effective_date, 'relieved_on', i.relieved_on, 'officer', pf.name, 'to_label', pt.designation || ', ' || pt.place)
       FROM order_items i JOIN orders o ON o.id = i.order_id JOIN officers pf ON pf.id = i.officer_id LEFT JOIN positions pt ON pt.id = i.to_position_id
@@ -158,8 +164,7 @@ export function createApi({ db, config, getIp }) {
       retiring: u.role === 'viewer' ? [] : db.all(`SELECT id, name, cadre, ${RETIRE('f')} AS retire FROM officers f WHERE status IN ('active','deputation') AND ${RETIRE('f')} <= date(?, '+6 months') ORDER BY 4 LIMIT 30`, todayIST()),
       charges: n('SELECT COUNT(*) n FROM charges WHERE end_date IS NULL'),
       waiting: n("SELECT COUNT(*) n FROM officers f WHERE status = 'active' AND away_reason = '' AND NOT EXISTS (SELECT 1 FROM postings c WHERE c.officer_id = f.id AND c.end_date IS NULL)"),
-      suspended: db.all(`SELECT f.id, f.code, f.title, f.name, f.cadre, f.away_reason, f.away_since, p.designation, p.office, p.place, p.district, l.end_date AS left_on FROM officers f
-        LEFT JOIN postings l ON l.id = (SELECT x.id FROM postings x WHERE x.officer_id = f.id ORDER BY x.end_date IS NULL DESC, x.end_date DESC, x.id DESC LIMIT 1) LEFT JOIN positions p ON p.id = l.position_id WHERE ${SUSPENDED} ORDER BY f.away_since IS NULL, f.away_since, f.name`),
+      suspended: suspended(u.role === 'viewer'),
       charge_needed: n(`SELECT COUNT(*) n FROM positions p ${cur} WHERE p.active = 1 AND ${NEEDS_CHARGE}`),
       // દરેક જિલ્લા અને વિભાગમાં કુલ, ભરાયેલી અને વધારાના હવાલામાં
       ...Object.fromEntries([['districts', 'district'], ['departments', 'department']].map(([k, f]) => [k, db.all(`SELECT p.${f} AS name, COUNT(*) AS total, COUNT(c.id) AS filled, COUNT(h.id) AS charge FROM positions p ${cur} LEFT JOIN charges h ON h.position_id = p.id AND h.end_date IS NULL AND c.id IS NULL WHERE p.active = 1 GROUP BY p.${f} ORDER BY p.${f} = '', p.${f}`)])),

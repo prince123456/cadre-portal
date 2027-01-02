@@ -871,14 +871,13 @@ Excel ફાઇલ ખૂલી નહીં. તેને .xlsx તરીકે
 ખાલી જગ્યાઓ જેનો હવાલો કોઈને સોંપવાનો બાકી છે = Vacant posts whose charge has not been given to anyone
 આ ફિલ્ટર પ્રમાણે કોઈ જગ્યાનો હવાલો સોંપવાનો બાકી નથી. = No post needs a charge arrangement under this filter.
 હા = Yes
-અંડર સસ્પેન્શન = Under Suspension
 સસ્પે = Suspension
 મોકૂફ = Suspension
 મોકુફ = Suspension
 સસ્પેન્શનની વિગત = Suspension details
 છેલ્લી પોસ્ટિંગ = Last posting
 હાલ કોઈ અધિકારી સસ્પેન્શનમાં નથી. = No officer is under suspension at present.
-અધિકારીની માહિતીમાં “પોસ્ટિંગ વગર હોવાનું કારણ” માં Under Suspension અથવા ફરજ મોકૂફી લખેલું હોય તે અધિકારી અહીં આપમેળે આવે છે. = Officers whose “Reason for being without a post” says Under Suspension appear here automatically.
+અધિકારીની કોઈ પણ વિગતમાં Under Suspension અથવા ફરજ મોકૂફી લખેલું હોય તે અહીં આપમેળે આવે છે. = Officers with Under Suspension written anywhere in their details appear here automatically.
 સ્કેન કરેલા ઓર્ડર = Scanned orders
 સ્કેન ઓર્ડર = Scanned order
 બદલી ઓર્ડર = Transfer order
