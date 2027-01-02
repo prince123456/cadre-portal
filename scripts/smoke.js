@@ -27,7 +27,7 @@ try {
   boots.length = 0; await page.reload(); await page.waitForSelector('.kpis'); assert.equal(boots.length, 1, 'boot વિનંતી એક જ હોવી જોઈએ');
   const open = async (h) => { await page.evaluate((x) => { document.querySelector('#main').dataset.old = 1; location.hash = `#/${x}`; }, h); await page.waitForSelector('#main:not([data-old]) h1'); };
   for (const lang of ['gu', 'en']) {
-    for (const h of ['districts', 'officers', 'officer/1', 'positions', 'positions?by=department', 'position/1', 'vacancies', 'charge-needed', 'charges?state=all', 'scans', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', 'manage/cadre', 'manage/backup', 'reports', 'reports/positions', 'reports/charges', 'reports/history', 'reports/matrix', 'reports/officers?r=5', 'reports/lists', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
+    for (const h of ['?d=suspension', 'districts', 'officers', 'officer/1', 'positions', 'positions?by=department', 'position/1', 'vacancies', 'charge-needed', 'charges?state=all', 'scans', 'orders', 'order/1', 'order-edit/new', 'history', 'templates', 'users', 'audit', 'manage/posts', 'manage/officers', 'manage/type', 'manage/cadre', 'manage/backup', 'reports', 'reports/positions', 'reports/charges', 'reports/history', 'reports/matrix', 'reports/officers?r=5', 'reports/lists', '']) { await open(h); assert.equal(await page.locator('#main .err:not(:empty)').count(), 0, h); }
     await page.click('.side [data-lang]'); await page.waitForSelector('.kpis');
   }
   // સાઇડ મેનુની દરેક લિંક સાચા ક્લિકથી, મોટી સ્ક્રીન અને મોબાઇલ બંને પર

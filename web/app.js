@@ -125,6 +125,11 @@ setFreshHandler(() => { const n = location.hash.replace(/^#\/?/, '').split(/[/?]
 // હોમ પેજના અલગ ટેબ: રાજ્ય ઉપરાંત આ બે જિલ્લા
 const HOME_TABS = ['અમદાવાદ', 'ગાંધીનગર'];
 // કુલ / ભરાયેલી / ખાલી / હવાલામાં / હવાલો બાકી: દરેક આંકડો તેની યાદી ખોલે
+function suspended(list) {
+  // તારીખ અલગથી ન ભરી હોય તો કારણના લખાણમાંથી, જેમ કે "W.E.F. 12/10/2023"
+  const since = (f) => f.away_since || /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(f.away_reason)?.slice(1).reverse().map((x) => x.padStart(2, '0')).join('-') || '';
+  return html`<section class="card"><h2>અંડર સસ્પેન્શન</h2>${list.length ? html`<div class="tbl"><table class="cards"><thead><tr>${['અધિકારી', 'સસ્પેન્શનની વિગત', 'ક્યારથી', 'કેટલો સમય', 'છેલ્લી પોસ્ટિંગ'].map((x) => html`<th scope="col">${x}</th>`)}</tr></thead><tbody>${list.map((f) => html`<tr><td><a class="main" href="#/officer/${f.id}">${titled(f)}</a><span class="soft">${f.code}${f.cadre && ` · ${f.cadre}`}</span></td><td data-l="સસ્પેન્શનની વિગત"><span data-raw>${f.away_reason}</span></td><td data-l="ક્યારથી" class="nowrap">${fmt(since(f)) || '-'}</td><td data-l="કેટલો સમય">${lasted(since(f)) || '-'}</td><td data-l="છેલ્લી પોસ્ટિંગ">${f.designation ? html`${f.designation}<span class="soft">${place(f)}</span>` : '-'}</td></tr>`)}</tbody></table></div>` : empty('હાલ કોઈ અધિકારી સસ્પેન્શનમાં નથી.')}<p class="small soft" style="margin:.8rem 0 0">અધિકારીની માહિતીમાં “પોસ્ટિંગ વગર હોવાનું કારણ” માં Under Suspension અથવા ફરજ મોકૂફી લખેલું હોય તે અધિકારી અહીં આપમેળે આવે છે.</p></section>`;
+}
 function postTable(list, key) {
   const url = (x, state) => `#/positions?${new URLSearchParams({ [key]: x.name || '-', ...(state && { state }) })}`, sum = (f) => list.reduce((n, x) => n + f(x), 0), num = (x, n, s) => html`<td>${n ? html`<a href="${url(x, s)}">${n}</a>` : 0}</td>`;
   const C = [[(x) => x.total], [(x) => x.filled, 'filled'], [(x) => x.total - x.filled, 'vacant'], [(x) => x.charge, 'incharge'], [(x) => x.total - x.filled - x.charge, 'charge']];
@@ -132,8 +137,9 @@ function postTable(list, key) {
 }
 let postsBy = 'district';
 async function dashboard(m, _, q) {
-  const [d, { rows: ds }] = await Promise.all([quick('/dashboard'), quick('/districts')]), pick = ds.find((x) => x.district === q.d);
-  const tabs = html`<nav class="tabs" aria-label="જિલ્લો પસંદ કરો"><a href="#/" ${!pick ? html`aria-current="page"` : ''}>આખું રાજ્ય <b>${d.positions}</b></a>${ds.filter((x) => HOME_TABS.includes(x.district)).map((x) => html`<a href="#/?d=${encodeURIComponent(x.district)}" ${pick === x ? html`aria-current="page"` : ''}><span>${x.district}</span> <b>${x.total}</b></a>`)}</nav>`;
+  const [d, { rows: ds }] = await Promise.all([quick('/dashboard'), quick('/districts')]), pick = ds.find((x) => x.district === q.d), susp = !pick && q.d === 'suspension';
+  const tabs = html`<nav class="tabs" aria-label="જિલ્લો પસંદ કરો"><a href="#/" ${!pick && !susp ? html`aria-current="page"` : ''}>આખું રાજ્ય <b>${d.positions}</b></a>${ds.filter((x) => HOME_TABS.includes(x.district)).map((x) => html`<a href="#/?d=${encodeURIComponent(x.district)}" ${pick === x ? html`aria-current="page"` : ''}><span>${x.district}</span> <b>${x.total}</b></a>`)}<a href="#/?d=suspension" ${susp ? html`aria-current="page"` : ''}><span>અંડર સસ્પેન્શન</span> <b>${d.suspended.length}</b></a></nav>`;
+  if (susp) { m.innerHTML = html`${head('ડેશબોર્ડ', `${fmt(S.today)} ની સ્થિતિ`)}${tabs}${suspended(d.suspended)}`; return; }
   if (pick) { m.innerHTML = html`${head('ડેશબોર્ડ', `${fmt(S.today)} ની સ્થિતિ`, canEdit() && html`<a class="btn" href="#/order-edit/new">નવો ટ્રાન્સફર ઓર્ડર</a>`)}${tabs}${pick.total && canEdit() ? html`<div class="actions bar-a">${addTools()}</div>` : ''}${districtBody(pick, { admin: isAdmin(), edit: canEdit(), tools: addTools() })}`; bindChange(m, pick.posts); bindAdd(m, pick.district); return; }
   const v = d.positions - d.filled;
   const tasks = [
@@ -370,7 +376,7 @@ async function officerForm(f, at) {
     ${pick('સંવર્ગ', 'cadre', SCALES, f?.cadre)}${field('જન્મ તારીખ', 'dob', f?.dob, { ...D, max: S.today })}${field('સેવામાં જોડાયા તારીખ', 'joined_service', f?.joined_service, { ...D, max: S.today })}${field('શૈક્ષણિક લાયકાત', 'qualification', f?.qualification)}
     <label>નિવૃત્તિ તારીખ<input type="date" data-retire value="${retireOn(f?.dob) || f?.retire || ''}" readonly tabindex="-1"><span class="small soft">જન્મ તારીખ પરથી આપમેળે: 58 વર્ષ, જન્મના મહિનાની છેલ્લી તારીખ</span></label>
     ${field('વતન', 'native', f?.native)}${field(SCALE_DATE, 'scale_date', f?.scale_date, D)}${field('ડેપ્યુટેશનની વિગત', 'deputation', f?.deputation)}${field('અંગત મોબાઇલ નંબર', 'phone', f?.phone, { type: 'tel' })}${field('ઓફિસ મોબાઇલ નંબર', 'office_phone', f?.office_phone, { type: 'tel' })}${field('અંગત ઇમેઇલ', 'email', f?.email, { type: 'email' })}${field('ઓફિસ ઇમેઇલ', 'office_email', f?.office_email, { type: 'email' })}${field('અન્ય વિગતો', 'remarks', f?.remarks, { area: 1, full: 1 })}
-    <details class="full"><summary>પોર્ટલ માટેની વધારાની માહિતી</summary><div class="grid">${field('અધિકારી કોડ', 'code', f?.code, f ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}${field('નામ (અંગ્રેજી)', 'name_en', f?.name_en)}${field('માની લીધેલી તારીખ (Deemed)', 'deemed_date', f?.deemed_date, D)}${f && !c && html`${field('પોસ્ટિંગ વગર હોવાનું કારણ', 'away_reason', f.away_reason, { ph: 'જેમ કે ફરજ મોકૂફી. પોસ્ટિંગની રાહમાં હોય તો ખાલી રાખો' })}${field('પોસ્ટિંગ વગર ક્યારથી', 'away_since', f.away_since, D)}`}</div></details></div>`,
+    <details class="full"><summary>પોર્ટલ માટેની વધારાની માહિતી</summary><div class="grid">${field('અધિકારી કોડ', 'code', f?.code, f ? { req: 1 } : { ph: 'ખાલી રાખો તો આપમેળે' })}${field('નામ (અંગ્રેજી)', 'name_en', f?.name_en)}${field('માની લીધેલી તારીખ (Deemed)', 'deemed_date', f?.deemed_date, D)}${f && !c && html`${field('પોસ્ટિંગ વગર હોવાનું કારણ', 'away_reason', f.away_reason, { ph: 'જેમ કે Under Suspension. પોસ્ટિંગની રાહમાં હોય તો ખાલી રાખો' })}${field('પોસ્ટિંગ વગર ક્યારથી', 'away_since', f.away_since, D)}`}</div></details></div>`,
     ready: (d) => {
       if (free) combo($('[data-pos]', d), { items, value: at?.id, name: 'position_id', label: 'ચાલુ હોદ્દો', placeholder: 'પદ અથવા સ્થળ લખો' });
       $('[name=dob]', d).addEventListener('input', (e) => { $('[data-retire]', d).value = retireOn(e.target.value); });

@@ -93,3 +93,9 @@ test('અધિકારીની વિગતનું ફોર્મ', async 
   assert.equal((await t.vw(`/officers/${id}`, {}, 'PUT')).s, 403);
   const csv = 'નામ,જન્મ તારીખ,ફોન\nSmt. Sample Three,05/04/1970,9000000003'; assert.equal((await t.op('/import', { csv })).b.saved, true); const o = t.db.get("SELECT * FROM officers WHERE name = 'Smt. Sample Three'"); assert.deepEqual([o.title, o.phone], ['Mrs.', '9000000003']);
 });
+test('ડેશબોર્ડ: અંડર સસ્પેન્શન', async () => {
+  const t = await base(), set = (k, r, d = null) => t.db.run('UPDATE officers SET away_reason = ?, away_since = ? WHERE id = ?', r, d, t.F[k]), l = async () => (await t.vw('/dashboard')).b.suspended.map((f) => f.name);
+  assert.deepEqual(await l(), []); set('z', 'Under Suspension W.E.F. 12/10/2023', '2023-10-12'); assert.deepEqual(await l(), ['અધિકારીz']); assert.equal((await t.op('/dashboard')).b.waiting, 0);
+  set('z', 'ફરજ મોકૂફી હેઠળ'); assert.equal((await l()).length, 1); set('z', 'લાંબી રજા'); assert.equal((await l()).length, 0); set('z', 'Suspension revoked'); assert.equal((await l()).length, 0);
+  set('z', 'UNDER SUSPENSION'); await t.admin('/moves', { officer_id: t.F.z, to_position_id: t.P.C, date: today, reason: 'ક' }); assert.equal((await l()).length, 0, 'ફરી પોસ્ટિંગ મળે એટલે યાદીમાંથી નીકળે');
+});
